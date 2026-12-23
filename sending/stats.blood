@@ -1,0 +1,134 @@
+namespace inboxjot
+
+/// The daily counts of sent email. Get it with `Client.stats`.
+pub struct Stats {
+    priv client: Client,
+}
+
+/// The daily counts of sent email.
+pub fn Client.stats(client: Client) -> Stats {
+    Stats { client: client.clone() }
+}
+
+/// Gets the email counts of each day in a range.
+pub fn Stats.get(api: Stats, params: GetStats) -> StatsReport
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "stats"], Call { query: encode_query(params) })?
+}
+
+/// The range and the filters of `Stats.get`.
+@derive(std.Json, std.Eq)
+pub struct GetStats {
+    /// The first day of the range, as `YYYY-MM-DD`.
+    pub from: str,
+    /// The last day of the range, as `YYYY-MM-DD`. The range is 1 to 400 days.
+    pub to: str,
+
+    /// The IANA time zone of the days, such as `Europe/Berlin`. The API default is
+    /// `UTC`.
+    @std.Json(omit_empty: true)
+    pub tz: Option<str> = .None,
+    /// A comma-separated list of domain ids. Counts only the emails sent from these
+    /// domains.
+    @std.Json(omit_empty: true)
+    pub domain_ids: Option<str> = .None,
+    /// `transactional` or `campaign`. Counts only emails of this kind.
+    @std.Json(omit_empty: true)
+    pub kind: Option<str> = .None,
+    /// Counts only emails from this source: `api`, `smtp`, `dashboard`, `mcp`,
+    /// `campaign` or `automation`.
+    @std.Json(omit_empty: true)
+    pub source: Option<str> = .None,
+    /// `true` adds the totals of the period before the range in `previous`.
+    @std.Json(omit_empty: true)
+    pub compare: Option<bool> = .None,
+}
+
+/// The daily counts of sent email.
+@derive(std.Json, std.Eq)
+pub struct StatsReport {
+    /// The first day of the range.
+    pub from: str,
+    /// The last day of the range.
+    pub to: str,
+    /// The time zone of the days.
+    pub tz: str,
+    /// The counts of each day in the range.
+    pub stats: Vec<DailyStat>,
+    /// The totals of the range.
+    pub total: StatTotals,
+    /// The counts of the period before. `.None` unless `compare` is `true`.
+    pub previous: Option<PreviousStats>,
+
+    /// Emails sent from each domain in the range.
+    pub domains: Vec<DomainSent>,
+    /// The links with the most clicks in the range.
+    pub links: Vec<LinkClicks>,
+    /// Emails sent from each source in the range.
+    pub sources: Map<str, i32>,
+    /// When the counts were read.
+    pub refreshed_at: str,
+}
+
+/// The counts of one day.
+@derive(std.Json, std.Eq)
+pub struct DailyStat {
+    /// The day, as `YYYY-MM-DD` in the time zone of the report.
+    pub day: str,
+    /// The counts of the day.
+    @std.Json(flatten: true)
+    pub totals: StatTotals,
+}
+
+/// Counts of sent email.
+@derive(std.Json, std.Eq)
+pub struct StatTotals {
+    /// Emails sent.
+    pub sent: u64,
+    /// Emails delivered.
+    pub delivered: u64,
+    /// Emails opened at least once.
+    pub opened: u64,
+    /// Emails with at least one click.
+    pub clicked: u64,
+    /// Emails that bounced permanently.
+    pub bounced: u64,
+    /// Emails that bounced for a temporary reason or were rejected for their content.
+    pub soft_bounced: u64,
+    /// Emails marked as spam.
+    pub complained: u64,
+    /// Emails that led to an unsubscribe.
+    pub unsubscribed: u64,
+}
+
+/// The counts of the period before the range.
+@derive(std.Json, std.Eq)
+pub struct PreviousStats {
+    /// The first day of the previous period.
+    pub from: str,
+    /// The last day of the previous period.
+    pub to: str,
+    /// The counts of each day in the previous period.
+    pub stats: Vec<DailyStat>,
+    /// The totals of the previous period.
+    pub total: StatTotals,
+}
+
+/// The emails sent from one domain.
+@derive(std.Json, std.Eq)
+pub struct DomainSent {
+    /// The domain id.
+    pub domain_id: str,
+    /// Emails sent from the domain in the range.
+    pub sent: i32,
+}
+
+/// The clicks on one link.
+@derive(std.Json, std.Eq)
+pub struct LinkClicks {
+    /// The link.
+    pub url: str,
+    /// Emails with a click on the link in the range.
+    pub clicks: i32,
+}

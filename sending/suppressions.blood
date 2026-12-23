@@ -1,0 +1,242 @@
+namespace inboxjot
+
+/// The addresses that get no email. Get it with `Client.suppressions`.
+pub struct Suppressions {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// The addresses that get no email.
+pub fn Client.suppressions(client: Client) -> Suppressions {
+    Suppressions { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Suppressions.with_idempotency_key(move api: Suppressions, key: str) -> Suppressions {
+    Suppressions { key: .Some(key.clone()), ..api }
+}
+
+/// Lists the suppressed addresses of the workspace.
+pub fn Suppressions.list(api: Suppressions, params: ListSuppressions = ListSuppressions {}) -> SuppressionPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "suppressions"], Call { query: encode_query(params) })?
+}
+
+/// Adds addresses as manual suppressions.
+pub fn Suppressions.create(api: Suppressions, suppressions: CreateSuppressions) -> AddedSuppressions
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(suppressions)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "suppressions"], call)?
+}
+
+/// Removes a suppression, so email to the address sends again. A complaint cannot
+/// be removed: only the recipient can lift it.
+pub fn Suppressions.delete(api: Suppressions, suppression_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "suppressions", suppression_id.clone()], call)?
+}
+
+/// The filters and the page of `Suppressions.list`.
+@derive(std.Json, std.Eq)
+pub struct ListSuppressions {
+    /// Keeps the suppressions with this reason.
+    @std.Json(omit_empty: true)
+    pub reason: Option<SuppressionReason> = .None,
+    /// Text to find in the email address.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+
+    /// `added` or `email`. The API default is `added`.
+    @std.Json(omit_empty: true)
+    pub sort: Option<str> = .None,
+    /// The sort direction. The API default is `desc`.
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    /// A `next_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    /// A `prev_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    /// How many suppressions to return, from 1 to 100. The API default is 50.
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+/// The addresses of `Suppressions.create`.
+@derive(std.Json, std.Eq)
+pub struct CreateSuppressions {
+    /// The email addresses to suppress, 1 to 1,000.
+    pub emails: Vec<str>,
+}
+
+/// Why an address is suppressed.
+@derive(Copy, std.Eq, std.Show)
+pub enum SuppressionReason {
+    /// An email to the address bounced.
+    Bounce,
+    /// The recipient marked an email as spam.
+    Complaint,
+    /// A person or an API call added it.
+    Manual,
+    /// A reason this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `bounce`.
+pub fn SuppressionReason.as_str(value: SuppressionReason) -> str {
+    match value {
+        .Bounce => "bounce",
+        .Complaint => "complaint",
+        .Manual => "manual",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for SuppressionReason {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> SuppressionReason fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> SuppressionReason fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "bounce" => .Bounce,
+            "complaint" => .Complaint,
+            "manual" => .Manual,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> SuppressionReason fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "SuppressionReason", found: .Missing }
+    }
+}
+
+/// Which email a suppression stops.
+@derive(Copy, std.Eq, std.Show)
+pub enum SuppressionScope {
+    /// Every email.
+    All,
+    /// Campaigns and automations only.
+    Marketing,
+    /// A scope this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `all`.
+pub fn SuppressionScope.as_str(value: SuppressionScope) -> str {
+    match value {
+        .All => "all",
+        .Marketing => "marketing",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for SuppressionScope {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> SuppressionScope fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> SuppressionScope fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "all" => .All,
+            "marketing" => .Marketing,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> SuppressionScope fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "SuppressionScope", found: .Missing }
+    }
+}
+
+/// Where a suppression came from.
+@derive(Copy, std.Eq, std.Show)
+pub enum SuppressionSource {
+    /// A person added it.
+    User,
+    /// An email sent from the API caused it.
+    Api,
+    /// An email sent from the dashboard caused it.
+    Dashboard,
+    /// A source this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `user`.
+pub fn SuppressionSource.as_str(value: SuppressionSource) -> str {
+    match value {
+        .User => "user",
+        .Api => "api",
+        .Dashboard => "dashboard",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for SuppressionSource {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> SuppressionSource fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> SuppressionSource fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "user" => .User,
+            "api" => .Api,
+            "dashboard" => .Dashboard,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> SuppressionSource fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "SuppressionSource", found: .Missing }
+    }
+}
+
+/// A suppressed address.
+@derive(std.Json, std.Eq)
+pub struct Suppression {
+    /// The suppression id.
+    pub id: str,
+    /// The suppressed email address.
+    pub email: str,
+    /// Why the address is suppressed.
+    pub reason: SuppressionReason,
+    /// Which email the suppression stops.
+    pub scope: SuppressionScope,
+    /// The message from the receiving server for a bounce or a complaint.
+    pub details: Option<str>,
+
+    /// Where the suppression came from.
+    pub source: Option<SuppressionSource>,
+    /// The name of the person who added it.
+    pub creator_name: Option<str>,
+    /// The id of the email that caused it.
+    pub source_email_id: Option<str>,
+
+    /// When the suppression ends. `.None` when it does not end.
+    pub expires_at: Option<str>,
+    /// When it was added.
+    pub created_at: str,
+}
+
+/// A page of suppressed addresses.
+@derive(std.Json, std.Eq)
+pub struct SuppressionPage {
+    /// The suppressions on this page.
+    pub data: Vec<Suppression>,
+    /// Send it as `after` for the next page. `.None` on the last page.
+    pub next_cursor: Option<str>,
+    /// Send it as `before` for the page before. `.None` on the first page.
+    pub prev_cursor: Option<str>,
+}
+
+/// The result of `Suppressions.create`.
+@derive(std.Json, std.Eq)
+pub struct AddedSuppressions {
+    /// How many addresses were added.
+    pub added: u64,
+    /// How many addresses were on the list already.
+    pub skipped: u64,
+}

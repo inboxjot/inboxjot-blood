@@ -1,0 +1,302 @@
+namespace inboxjot
+
+@derive(std.Json, std.Eq)
+pub struct StatusOk {
+    pub status: str,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum SortDirection {
+    Asc,
+    Desc,
+}
+
+/// The API name of the value, such as `asc`.
+pub fn SortDirection.as_str(value: SortDirection) -> str {
+    match value {
+        .Asc => "asc",
+        .Desc => "desc",
+    }
+}
+
+impl std.Json for SortDirection {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> SortDirection fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> SortDirection fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "asc" => .Asc,
+            "desc" => .Desc,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "SortDirection", found: .Str },
+        }
+    }
+    fn absent() -> SortDirection fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "SortDirection", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct PageParams {
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct ListVersions {
+    @std.Json(omit_empty: true)
+    pub filter: Option<VersionFilter> = .None,
+
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+/// How an email's content is edited and sent.
+@derive(Copy, std.Eq, std.Show)
+pub enum EmailEditor {
+    /// Editor blocks that stay editable in the dashboard.
+    Visual,
+    /// HTML sent as written.
+    Html,
+}
+
+/// The API name of the value, such as `visual`.
+pub fn EmailEditor.as_str(value: EmailEditor) -> str {
+    match value {
+        .Visual => "visual",
+        .Html => "html",
+    }
+}
+
+impl std.Json for EmailEditor {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> EmailEditor fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> EmailEditor fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "visual" => .Visual,
+            "html" => .Html,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "EmailEditor", found: .Str },
+        }
+    }
+    fn absent() -> EmailEditor fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "EmailEditor", found: .Missing }
+    }
+}
+
+/// Whether the plain text of an HTML email was written or made from the HTML.
+@derive(Copy, std.Eq, std.Show)
+pub enum TextMode {
+    Generated,
+    Custom,
+}
+
+/// The API name of the value, such as `generated`.
+pub fn TextMode.as_str(value: TextMode) -> str {
+    match value {
+        .Generated => "generated",
+        .Custom => "custom",
+    }
+}
+
+impl std.Json for TextMode {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> TextMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> TextMode fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "generated" => .Generated,
+            "custom" => .Custom,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "TextMode", found: .Str },
+        }
+    }
+    fn absent() -> TextMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "TextMode", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum VersionFilter {
+    All,
+    Saved,
+}
+
+/// The API name of the value, such as `all`.
+pub fn VersionFilter.as_str(value: VersionFilter) -> str {
+    match value {
+        .All => "all",
+        .Saved => "saved",
+    }
+}
+
+impl std.Json for VersionFilter {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> VersionFilter fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> VersionFilter fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "all" => .All,
+            "saved" => .Saved,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "VersionFilter", found: .Str },
+        }
+    }
+    fn absent() -> VersionFilter fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "VersionFilter", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct CreateVersion {
+    pub name: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct UpdateVersion {
+    pub name: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct DocumentVersion {
+    pub id: str,
+    pub reason: DocumentVersionReason,
+    pub name: Option<str>,
+    pub editors: Vec<DocumentVersionEditor>,
+    pub created_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct DocumentVersionDetail {
+    pub id: str,
+    pub reason: DocumentVersionReason,
+    pub name: Option<str>,
+    pub editors: Vec<DocumentVersionEditor>,
+
+    pub from: str,
+    pub reply_to: Option<str>,
+    pub subject: str,
+    pub preheader: str,
+    /// `Visual` when the version is editor blocks, or `Html` when its HTML is kept as
+    /// written.
+    pub editor: EmailEditor,
+    pub html: str,
+    pub text: str,
+    /// `Custom` when the plain text of an HTML email was written, otherwise
+    /// `Generated`.
+    pub text_mode: TextMode,
+    pub content: std.json.Value,
+
+    pub created_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct DocumentVersionEditor {
+    pub kind: DocumentVersionEditorKind,
+    pub id: str,
+    pub name: str,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum DocumentVersionEditorKind {
+    User,
+    Agent,
+    Api,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `user`.
+pub fn DocumentVersionEditorKind.as_str(value: DocumentVersionEditorKind) -> str {
+    match value {
+        .User => "user",
+        .Agent => "agent",
+        .Api => "api",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for DocumentVersionEditorKind {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> DocumentVersionEditorKind fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> DocumentVersionEditorKind fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "user" => .User,
+            "agent" => .Agent,
+            "api" => .Api,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> DocumentVersionEditorKind fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "DocumentVersionEditorKind", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum DocumentVersionReason {
+    Checkpoint,
+    Manual,
+    BeforeAgentEdit,
+    BeforeRestore,
+    Restored,
+    Published,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `checkpoint`.
+pub fn DocumentVersionReason.as_str(value: DocumentVersionReason) -> str {
+    match value {
+        .Checkpoint => "checkpoint",
+        .Manual => "manual",
+        .BeforeAgentEdit => "before_agent_edit",
+        .BeforeRestore => "before_restore",
+        .Restored => "restored",
+        .Published => "published",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for DocumentVersionReason {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> DocumentVersionReason fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> DocumentVersionReason fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "checkpoint" => .Checkpoint,
+            "manual" => .Manual,
+            "before_agent_edit" => .BeforeAgentEdit,
+            "before_restore" => .BeforeRestore,
+            "restored" => .Restored,
+            "published" => .Published,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> DocumentVersionReason fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "DocumentVersionReason", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct DocumentVersionPage {
+    pub data: Vec<DocumentVersion>,
+    pub total: u64,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}

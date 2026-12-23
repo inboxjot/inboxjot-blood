@@ -1,0 +1,214 @@
+namespace inboxjot
+
+/// The API requests of the workspace. Get it with `Client.logs`.
+pub struct Logs {
+    priv client: Client,
+}
+
+/// The API requests of the workspace.
+pub fn Client.logs(client: Client) -> Logs {
+    Logs { client: client.clone() }
+}
+
+/// Lists the API requests of the workspace, newest first.
+pub fn Logs.list(api: Logs, params: ListLogs = ListLogs {}) -> LogPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "logs"], Call { query: encode_query(params) })?
+}
+
+/// Gets an API request with its request and response bodies.
+pub fn Logs.get(api: Logs, request_id: str) -> LogDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "logs", request_id.clone()])?
+}
+
+/// The filters and the page of `Logs.list`.
+@derive(std.Json, std.Eq)
+pub struct ListLogs {
+    /// `Succeeded` keeps requests with a status below 400. `Failed` keeps the others.
+    @std.Json(omit_empty: true)
+    pub outcome: Option<LogOutcome> = .None,
+    /// Keeps the requests of one API key or connected app, by its id.
+    @std.Json(omit_empty: true)
+    pub api_key_id: Option<str> = .None,
+    /// A request id, or text to find in the method and the path.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+    /// The sort direction. The API default is `desc`, newest first.
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    /// A `next_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    /// A `prev_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    /// How many requests to return, from 1 to 100. The API default is 50.
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+/// The outcome that `Logs.list` keeps.
+@derive(Copy, std.Eq, std.Show)
+pub enum LogOutcome {
+    /// Requests with a status below 400.
+    Succeeded,
+    /// Requests with a status of 400 or more.
+    Failed,
+}
+
+/// The API name of the value, such as `succeeded`.
+pub fn LogOutcome.as_str(value: LogOutcome) -> str {
+    match value {
+        .Succeeded => "succeeded",
+        .Failed => "failed",
+    }
+}
+
+impl std.Json for LogOutcome {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> LogOutcome fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> LogOutcome fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "succeeded" => .Succeeded,
+            "failed" => .Failed,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "LogOutcome", found: .Str },
+        }
+    }
+    fn absent() -> LogOutcome fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "LogOutcome", found: .Missing }
+    }
+}
+
+/// Who made an API request.
+@derive(Copy, std.Eq, std.Show)
+pub enum LogCallerKind {
+    /// An API key.
+    Key,
+    /// A connected app.
+    App,
+    /// A caller this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `key`.
+pub fn LogCallerKind.as_str(value: LogCallerKind) -> str {
+    match value {
+        .Key => "key",
+        .App => "app",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for LogCallerKind {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> LogCallerKind fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> LogCallerKind fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "key" => .Key,
+            "app" => .App,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> LogCallerKind fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "LogCallerKind", found: .Missing }
+    }
+}
+
+/// An API request in a list.
+@derive(std.Json, std.Eq)
+pub struct Log {
+    /// The request id.
+    pub request_id: str,
+    /// The HTTP method.
+    pub method: str,
+    /// The request path.
+    pub path: str,
+    /// The HTTP status of the response.
+    pub status: i32,
+    /// A short summary of what the request did. Empty when the caller cannot read the
+    /// resource.
+    pub summary: str,
+    /// How long the API took to answer, in milliseconds.
+    pub duration_ms: i32,
+    /// The error name of a failed request, such as `validation_error`. Empty when it
+    /// succeeded.
+    pub error_name: str,
+    /// The error message of a failed request. Empty when it succeeded.
+    pub error_message: str,
+
+    /// The id of the API key or connected app that made the request.
+    pub api_key_id: str,
+    /// The name of the API key or connected app that made the request. `.None` when it
+    /// no longer exists.
+    pub api_key_name: Option<str>,
+    /// Whether an API key or a connected app made the request. `.None` when it no
+    /// longer exists.
+    pub caller_kind: Option<LogCallerKind>,
+
+    /// When the request arrived.
+    pub occurred_at: str,
+}
+
+/// A page of API requests.
+@derive(std.Json, std.Eq)
+pub struct LogPage {
+    /// The API requests on this page.
+    pub data: Vec<Log>,
+    /// Send it as `after` for the next page. `.None` on the last page.
+    pub next_cursor: Option<str>,
+    /// Send it as `before` for the page before. `.None` on the first page.
+    pub prev_cursor: Option<str>,
+}
+
+/// An API request with its request and response bodies.
+@derive(std.Json, std.Eq)
+pub struct LogDetail {
+    /// The request id.
+    pub request_id: str,
+    /// The HTTP method.
+    pub method: str,
+    /// The request path.
+    pub path: str,
+    /// The HTTP status of the response.
+    pub status: i32,
+    /// A short summary of what the request did. Empty when the caller cannot read the
+    /// resource.
+    pub summary: str,
+    /// How long the request took, in milliseconds.
+    pub duration_ms: i32,
+    /// The id of the resource that the request read or changed. Empty when there is
+    /// none.
+    pub resource_id: str,
+    /// The IP address of the caller.
+    pub ip_address: str,
+
+    /// The request body as text. Empty after the content retention of the plan, or
+    /// when the caller cannot read the resource.
+    pub request_body: str,
+    /// The response body as text. Empty after the content retention of the plan, or
+    /// when the caller cannot read the resource.
+    pub response_body: str,
+    /// The size of the response body, in bytes.
+    pub response_size: i32,
+
+    /// The id of the API key or connected app that made the request.
+    pub api_key_id: str,
+    /// The name of the API key or connected app that made the request. `.None` when it
+    /// no longer exists.
+    pub api_key_name: Option<str>,
+    /// Whether an API key or a connected app made the request. `.None` when it no
+    /// longer exists.
+    pub caller_kind: Option<LogCallerKind>,
+
+    /// When the request arrived.
+    pub occurred_at: str,
+}

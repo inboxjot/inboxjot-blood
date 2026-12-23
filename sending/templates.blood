@@ -1,0 +1,272 @@
+namespace inboxjot
+
+/// Reusable emails and their versions. Get it with `Client.templates`.
+pub struct Templates {
+    priv client: Client,
+    priv key: Option<str> = .None,
+    priv etag: Option<str> = .None,
+}
+
+/// Reusable emails and their versions.
+pub fn Client.templates(client: Client) -> Templates {
+    Templates { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Templates.with_idempotency_key(move api: Templates, key: str) -> Templates {
+    Templates { key: .Some(key.clone()), ..api }
+}
+
+/// Sets the `If-Match` header for the next update. The API refuses the update when the
+/// draft changed after the version with this `Template.etag`.
+pub fn Templates.with_if_match(move api: Templates, etag: str) -> Templates {
+    Templates { etag: .Some(etag.clone()), ..api }
+}
+
+pub fn Templates.list(api: Templates, params: ListTemplates = ListTemplates {}) -> TemplatePage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "templates"], Call { query: encode_query(params) })?
+}
+
+pub fn Templates.create(api: Templates, template: CreateTemplate) -> Template
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(template)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "templates"], call)?
+}
+
+pub fn Templates.get(api: Templates, template_id: str) -> Template
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "templates", template_id.clone()])?
+}
+
+pub fn Templates.update(api: Templates, template_id: str, template: UpdateTemplate) -> Template
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(template)), idempotency_key: api.key.clone(), if_match: api.etag.clone() }
+    send_request(api.client, .Patch, ["v1", "templates", template_id.clone()], call)?
+}
+
+pub fn Templates.delete(api: Templates, template_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "templates", template_id.clone()], call)?
+}
+
+pub fn Templates.publish(api: Templates, template_id: str) -> Template
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "templates", template_id.clone(), "publish"], call)?
+}
+
+pub fn Templates.list_versions(api: Templates, template_id: str, params: ListVersions = ListVersions {}) -> DocumentVersionPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: encode_query(params) }
+    send_request(api.client, .Get, ["v1", "templates", template_id.clone(), "versions"], call)?
+}
+
+pub fn Templates.create_version(api: Templates, template_id: str, version: CreateVersion) -> DocumentVersion
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(version)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "templates", template_id.clone(), "versions"], call)?
+}
+
+pub fn Templates.get_version(api: Templates, template_id: str, version_id: str) -> DocumentVersionDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "templates", template_id.clone(), "versions", version_id.clone()])?
+}
+
+pub fn Templates.update_version(api: Templates, template_id: str, version_id: str, version: UpdateVersion) -> DocumentVersion
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(version)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "templates", template_id.clone(), "versions", version_id.clone()], call)?
+}
+
+pub fn Templates.restore_version(api: Templates, template_id: str, version_id: str) -> Template
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "templates", template_id.clone(), "versions", version_id.clone(), "restore"], call)?
+}
+
+@derive(std.Json, std.Eq)
+pub struct CreateTemplate {
+    pub name: str,
+
+    @std.Json(omit_empty: true)
+    pub alias: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub from: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub reply_to: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub subject: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub preheader: Option<str> = .None,
+
+    /// `Html` keeps `CreateTemplate.html` as written. Without it, the API turns the HTML
+    /// into editor blocks.
+    @std.Json(omit_empty: true)
+    pub editor: Option<EmailEditor> = .None,
+    @std.Json(omit_empty: true)
+    pub html: Option<str> = .None,
+    /// The plain text part of an HTML template. `.Some(.None)` makes it from the HTML.
+    @std.Json(omit_empty: true)
+    pub text: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub content: Option<Map<str, std.json.Value>> = .None,
+    @std.Json(omit_empty: true)
+    pub starter_id: Option<str> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct UpdateTemplate {
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub alias: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub from: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub reply_to: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub subject: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub preheader: Option<str> = .None,
+
+    /// Changes the editor. Without it, the template keeps its current editor.
+    @std.Json(omit_empty: true)
+    pub editor: Option<EmailEditor> = .None,
+    @std.Json(omit_empty: true)
+    pub html: Option<str> = .None,
+    /// The plain text part of an HTML template. `.Some(.None)` makes it from the HTML.
+    @std.Json(omit_empty: true)
+    pub text: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub content: Option<Map<str, std.json.Value>> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct ListTemplates {
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub sort: Option<TemplateSort> = .None,
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum TemplateSort {
+    Updated,
+    Name,
+}
+
+/// The API name of the value, such as `updated`.
+pub fn TemplateSort.as_str(value: TemplateSort) -> str {
+    match value {
+        .Updated => "updated",
+        .Name => "name",
+    }
+}
+
+impl std.Json for TemplateSort {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> TemplateSort fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> TemplateSort fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "updated" => .Updated,
+            "name" => .Name,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "TemplateSort", found: .Str },
+        }
+    }
+    fn absent() -> TemplateSort fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "TemplateSort", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct Template {
+    pub id: str,
+    pub name: str,
+    pub alias: Option<str>,
+
+    pub from: str,
+    pub reply_to: Option<str>,
+    pub subject: str,
+    pub preheader: str,
+    pub editor: EmailEditor,
+    pub html: str,
+    pub text: str,
+    pub text_mode: TextMode,
+
+    pub published_version_id: Option<str>,
+    pub has_unpublished_changes: bool,
+
+    pub created_at: str,
+    pub updated_at: str,
+    /// The version of the draft. Pass it to `Templates.if_match`.
+    pub etag: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TemplateListItem {
+    pub id: str,
+    pub name: str,
+    pub alias: Option<str>,
+
+    pub from: str,
+    pub subject: str,
+    pub preheader: str,
+
+    pub stats: TemplateStats,
+    pub used_in: UsedIn,
+
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TemplateStats {
+    pub sent: i64,
+    pub opened: i64,
+    pub clicked: i64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct UsedIn {
+    pub count: i32,
+    pub first: Option<UsedCampaign>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct UsedCampaign {
+    pub id: str,
+    pub name: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TemplatePage {
+    pub data: Vec<TemplateListItem>,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}

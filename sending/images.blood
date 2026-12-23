@@ -1,0 +1,237 @@
+namespace inboxjot
+
+/// The image library of the workspace. Get it with `Client.images`.
+pub struct Images {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// The image library of the workspace.
+pub fn Client.images(client: Client) -> Images {
+    Images { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Images.with_idempotency_key(move api: Images, key: str) -> Images {
+    Images { key: .Some(key.clone()), ..api }
+}
+
+pub fn Images.list(api: Images, params: ListImages = ListImages {}) -> ImagePage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "images"], Call { query: encode_query(params) })?
+}
+
+/// Uploads an image in one call: it creates an upload URL, sends the file and adds the
+/// image to the library. It takes no idempotency key, because each call gets a new
+/// upload URL.
+pub fn Images.upload(api: Images, image: UploadImage) -> Image
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    if api.key.is_some() { fail Error.UnsupportedIdempotencyKey }
+    let content_type = read_image_content_type(image.file)?
+
+    let target = api.create_upload_url(CreateUploadUrl { content_type, size: image.file.len() })?
+    put_upload(api.client, target.upload_url, image.file, content_type.as_str())?
+
+    api.add(AddImage { key: target.key, file_name: image.file_name.clone() })?
+}
+
+/// Creates a signed URL to upload one image to. `PUT` the file to
+/// `ImageUploadTarget.upload_url` with the same `Content-Type`, then call
+/// `Images.add` with the key.
+///
+/// `Images.upload` runs the three steps in one call.
+pub fn Images.create_upload_url(api: Images, upload: CreateUploadUrl) -> ImageUploadTarget
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(upload)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "images", "presign"], call)?
+}
+
+/// Adds an uploaded file to the image library. Send the key from
+/// `Images.create_upload_url` after the upload is done.
+pub fn Images.add(api: Images, image: AddImage) -> Image
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(image)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "images"], call)?
+}
+
+pub fn Images.get(api: Images, image_id: str) -> Image
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "images", image_id.clone()])?
+}
+
+pub fn Images.delete(api: Images, image_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "images", image_id.clone()], call)?
+}
+
+/// The file of `Images.create_upload_url`.
+@derive(std.Json, std.Eq)
+pub struct CreateUploadUrl {
+    /// The content type of the file.
+    pub content_type: ImageContentType,
+    /// The file size in bytes, up to 5 MB.
+    pub size: u64,
+}
+
+/// The content type of an image file.
+@derive(Copy, std.Eq, std.Show)
+pub enum ImageContentType {
+    /// `image/png`.
+    Png,
+    /// `image/jpeg`.
+    Jpeg,
+    /// `image/gif`.
+    Gif,
+}
+
+/// The API name of the value, such as `image/png`.
+pub fn ImageContentType.as_str(value: ImageContentType) -> str {
+    match value {
+        .Png => "image/png",
+        .Jpeg => "image/jpeg",
+        .Gif => "image/gif",
+    }
+}
+
+impl std.Json for ImageContentType {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> ImageContentType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> ImageContentType fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "image/png" => .Png,
+            "image/jpeg" => .Jpeg,
+            "image/gif" => .Gif,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "ImageContentType", found: .Str },
+        }
+    }
+    fn absent() -> ImageContentType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "ImageContentType", found: .Missing }
+    }
+}
+
+/// Where to upload one image.
+@derive(std.Json, std.Eq)
+pub struct ImageUploadTarget {
+    /// The signed URL to `PUT` the file to.
+    pub upload_url: str,
+    /// The key to send to `Images.add`.
+    pub key: str,
+}
+
+/// The uploaded file of `Images.add`.
+@derive(std.Json, std.Eq)
+pub struct AddImage {
+    /// The `key` from `Images.create_upload_url`.
+    pub key: str,
+    /// The file name, up to 255 characters. The API default is `image`.
+    @std.Json(omit_empty: true)
+    pub file_name: Option<str> = .None,
+}
+
+/// The file of `Images.upload`.
+@derive(std.Eq)
+pub struct UploadImage {
+    /// The bytes of a PNG, JPEG or GIF file, up to 5 MB.
+    pub file: Vec<u8>,
+    /// The file name, up to 255 characters. The API default is `image`.
+    pub file_name: Option<str> = .None,
+}
+
+priv fn read_image_content_type(file: [u8]) -> ImageContentType fails { Error } {
+    if has_prefix(file, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+        .Png
+    } else if has_prefix(file, [0xFF, 0xD8, 0xFF]) {
+        .Jpeg
+    } else if has_prefix(file, [0x47, 0x49, 0x46, 0x38]) {
+        .Gif
+    } else {
+        fail Error.UnsupportedImage
+    }
+}
+
+priv fn has_prefix(bytes: [u8], prefix: [u8]) -> bool {
+    bytes.len >= prefix.len && bytes[0..prefix.len] == prefix
+}
+
+@derive(std.Json, std.Eq)
+pub struct ListImages {
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+    @std.Json(rename: "type", omit_empty: true)
+    pub kind: Option<ImageType> = .None,
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ImageType {
+    Png,
+    Jpeg,
+    Gif,
+}
+
+/// The API name of the value, such as `png`.
+pub fn ImageType.as_str(value: ImageType) -> str {
+    match value {
+        .Png => "png",
+        .Jpeg => "jpeg",
+        .Gif => "gif",
+    }
+}
+
+impl std.Json for ImageType {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> ImageType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> ImageType fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "png" => .Png,
+            "jpeg" => .Jpeg,
+            "gif" => .Gif,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "ImageType", found: .Str },
+        }
+    }
+    fn absent() -> ImageType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "ImageType", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct Image {
+    pub id: str,
+    pub file_name: str,
+    pub url: Option<str>,
+    pub content_type: str,
+    pub size_bytes: i32,
+    pub width: i32,
+    pub height: i32,
+    pub creator_name: Option<str>,
+    pub created_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct ImagePage {
+    pub data: Vec<Image>,
+    pub total: u64,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}

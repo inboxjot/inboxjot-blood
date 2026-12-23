@@ -1,0 +1,859 @@
+namespace inboxjot
+
+/// Marketing emails to a segment or a topic. Get it with `Client.campaigns`.
+pub struct Campaigns {
+    priv client: Client,
+    priv key: Option<str> = .None,
+    priv variant: Option<CampaignVariant> = .None,
+}
+
+/// Marketing emails to a segment or a topic.
+pub fn Client.campaigns(client: Client) -> Campaigns {
+    Campaigns { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Campaigns.with_idempotency_key(move api: Campaigns, key: str) -> Campaigns {
+    Campaigns { key: .Some(key.clone()), ..api }
+}
+
+/// Points the version methods at one variant of the A/B test.
+pub fn Campaigns.with_variant(move api: Campaigns, variant: CampaignVariant) -> Campaigns {
+    Campaigns { variant: .Some(variant), ..api }
+}
+
+pub fn Campaigns.list(api: Campaigns, params: ListCampaigns = ListCampaigns {}) -> CampaignPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "campaigns"], Call { query: encode_query(params) })?
+}
+
+pub fn Campaigns.create(api: Campaigns, campaign: CampaignInput = CampaignInput {}) -> Campaign
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(campaign)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "campaigns"], call)?
+}
+
+pub fn Campaigns.get(api: Campaigns, campaign_id: str) -> Campaign
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "campaigns", campaign_id.clone()])?
+}
+
+pub fn Campaigns.update(api: Campaigns, campaign_id: str, campaign: CampaignInput = CampaignInput {}) -> Campaign
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(campaign)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "campaigns", campaign_id.clone()], call)?
+}
+
+pub fn Campaigns.delete(api: Campaigns, campaign_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "campaigns", campaign_id.clone()], call)?
+}
+
+pub fn Campaigns.send(api: Campaigns, campaign_id: str, send: SendCampaign = SendCampaign {}) -> Campaign
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(send)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "campaigns", campaign_id.clone(), "send"], call)?
+}
+
+pub fn Campaigns.cancel(api: Campaigns, campaign_id: str) -> Campaign
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "campaigns", campaign_id.clone(), "cancel"], call)?
+}
+
+pub fn Campaigns.send_test(api: Campaigns, campaign_id: str, r#test: SendTestCampaign) -> QueuedIds
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(r#test)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "campaigns", campaign_id.clone(), "test"], call)?
+}
+
+/// Pauses a campaign that is sending. The emails that are not sent yet wait until
+/// `Campaigns.resume`.
+pub fn Campaigns.pause(api: Campaigns, campaign_id: str) -> Campaign
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "campaigns", campaign_id.clone(), "pause"], call)?
+}
+
+/// Resumes a paused or failed campaign. It sends the emails that are left.
+pub fn Campaigns.resume(api: Campaigns, campaign_id: str) -> Campaign
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "campaigns", campaign_id.clone(), "resume"], call)?
+}
+
+/// Gets the A/B test results of a campaign: the counts of each variant and the
+/// winner.
+pub fn Campaigns.get_ab_test(api: Campaigns, campaign_id: str) -> AbTestReport
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "campaigns", campaign_id.clone(), "ab-test"])?
+}
+
+/// Picks the winner of a `winner` A/B test. The test ends and the winner goes to
+/// the rest of the audience.
+pub fn Campaigns.pick_ab_test_winner(api: Campaigns, campaign_id: str, winner: PickAbTestWinner) -> Campaign
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(winner)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "campaigns", campaign_id.clone(), "ab-test", "winner"], call)?
+}
+
+pub fn Campaigns.list_versions(api: Campaigns, campaign_id: str, params: ListVersions = ListVersions {}) -> DocumentVersionPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: api.version_query(params) }
+    send_request(api.client, .Get, ["v1", "campaigns", campaign_id.clone(), "versions"], call)?
+}
+
+pub fn Campaigns.create_version(api: Campaigns, campaign_id: str, version: CreateVersion) -> DocumentVersion
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: api.version_query(), body: .Some(std.json.encode(version)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "campaigns", campaign_id.clone(), "versions"], call)?
+}
+
+pub fn Campaigns.get_version(api: Campaigns, campaign_id: str, version_id: str) -> DocumentVersionDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: api.version_query() }
+    send_request(api.client, .Get, ["v1", "campaigns", campaign_id.clone(), "versions", version_id.clone()], call)?
+}
+
+pub fn Campaigns.update_version(api: Campaigns, campaign_id: str, version_id: str, version: UpdateVersion) -> DocumentVersion
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: api.version_query(), body: .Some(std.json.encode(version)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "campaigns", campaign_id.clone(), "versions", version_id.clone()], call)?
+}
+
+pub fn Campaigns.restore_version(api: Campaigns, campaign_id: str, version_id: str) -> Campaign
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: api.version_query(), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "campaigns", campaign_id.clone(), "versions", version_id.clone(), "restore"], call)?
+}
+
+@derive(std.Json, std.Eq)
+pub struct SendCampaign {
+    /// An ISO 8601 time to start sending. With `send_in_contact_time_zone`, a local
+    /// time without an offset, such as `2026-10-22T09:00`.
+    @std.Json(omit_empty: true)
+    pub scheduled_at: Option<str> = .None,
+    /// `true` sends at `scheduled_at` in each contact's own time zone. A contact with
+    /// no time zone gets it at that time in `time_zone`.
+    @std.Json(omit_empty: true)
+    pub send_in_contact_time_zone: Option<bool> = .None,
+    /// Your time zone, such as `America/New_York`. Required with
+    /// `send_in_contact_time_zone`.
+    @std.Json(omit_empty: true)
+    pub time_zone: Option<str> = .None,
+
+    /// Sends to more of the audience each day, starting at `scheduled_at` or now.
+    @std.Json(omit_empty: true)
+    pub gradual: Option<GradualSendInput> = .None,
+    /// Changes the A/B test settings in the same call, for a campaign with Variant B.
+    /// A send in each contact's time zone or a gradual send allows only `Split`.
+    @std.Json(omit_empty: true)
+    pub ab_test: Option<SendAbTest> = .None,
+}
+
+/// The gradual send of `SendCampaign`.
+@derive(std.Json, std.Eq)
+pub struct GradualSendInput {
+    /// Emails on the first day: 25, 50, 100, 250 or 500.
+    pub first_day: i32,
+    /// How the daily volume grows. The last day sends the rest of the audience.
+    pub growth: GradualGrowth,
+}
+
+/// The A/B test settings of `SendCampaign`.
+@derive(std.Json, std.Eq)
+pub struct SendAbTest {
+    /// How the test splits the audience.
+    @std.Json(omit_empty: true)
+    pub mode: Option<AbTestMode> = .None,
+    /// For `Winner`: the share of the audience in the test group, 10 to 50.
+    @std.Json(omit_empty: true)
+    pub test_percent: Option<i32> = .None,
+    /// For `Winner`: how long the test runs before the winner goes out, 60 to 10,080
+    /// minutes.
+    @std.Json(omit_empty: true)
+    pub test_minutes: Option<i32> = .None,
+}
+
+/// How the daily volume of a gradual send grows.
+@derive(Copy, std.Eq, std.Show)
+pub enum GradualGrowth {
+    /// The same volume every day.
+    Fixed,
+    /// 1.25 times the volume of the day before.
+    OneAndQuarter,
+    /// 1.5 times the volume of the day before.
+    OneAndHalf,
+    /// 1.75 times the volume of the day before.
+    OneAndThreeQuarters,
+    /// 2 times the volume of the day before.
+    Double,
+    /// A growth this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `fixed`.
+pub fn GradualGrowth.as_str(value: GradualGrowth) -> str {
+    match value {
+        .Fixed => "fixed",
+        .OneAndQuarter => "1.25x",
+        .OneAndHalf => "1.5x",
+        .OneAndThreeQuarters => "1.75x",
+        .Double => "2x",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for GradualGrowth {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> GradualGrowth fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> GradualGrowth fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "fixed" => .Fixed,
+            "1.25x" => .OneAndQuarter,
+            "1.5x" => .OneAndHalf,
+            "1.75x" => .OneAndThreeQuarters,
+            "2x" => .Double,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> GradualGrowth fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "GradualGrowth", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct SendTestCampaign {
+    pub to: Vec<str>,
+    /// `A` sends the campaign itself, and `B` sends Variant B of its A/B test. The API
+    /// default is `A`.
+    @std.Json(omit_empty: true)
+    pub variant: Option<CampaignVariant> = .None,
+}
+
+/// The side of an A/B test that `Campaigns.send_test` sends, that
+/// `Campaigns.pick_ab_test_winner` picks and that `Campaigns.variant` sets for
+/// the version methods.
+@derive(Copy, std.Eq, std.Show)
+pub enum CampaignVariant {
+    /// The campaign itself.
+    A,
+    /// Variant B of the A/B test.
+    B,
+}
+
+/// The API name of the value, such as `a`.
+pub fn CampaignVariant.as_str(value: CampaignVariant) -> str {
+    match value {
+        .A => "a",
+        .B => "b",
+    }
+}
+
+impl std.Json for CampaignVariant {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> CampaignVariant fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> CampaignVariant fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "a" => .A,
+            "b" => .B,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "CampaignVariant", found: .Str },
+        }
+    }
+    fn absent() -> CampaignVariant fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "CampaignVariant", found: .Missing }
+    }
+}
+
+/// The choice of `Campaigns.pick_ab_test_winner`.
+@derive(std.Json, std.Eq)
+pub struct PickAbTestWinner {
+    /// The variant to send to the rest of the audience.
+    pub variant: CampaignVariant,
+}
+
+@derive(std.Json, std.Eq)
+pub struct CampaignInput {
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub from: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub reply_to: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub subject: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub preheader: Option<str> = .None,
+
+    /// `Visual` keeps the email as editor blocks, and `Html` keeps
+    /// `CampaignInput.html` as written. A new campaign defaults to `Visual`. A change
+    /// keeps the current editor unless you send this.
+    @std.Json(omit_empty: true)
+    pub editor: Option<EmailEditor> = .None,
+    @std.Json(omit_empty: true)
+    pub html: Option<str> = .None,
+    /// The plain text part of an HTML email. `.Some(.None)` makes it from the HTML.
+    @std.Json(omit_empty: true)
+    pub text: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub content: Option<Map<str, std.json.Value>> = .None,
+    @std.Json(omit_empty: true)
+    pub template_id: Option<Option<str>> = .None,
+
+    @std.Json(omit_empty: true)
+    pub include_segment_ids: Option<Vec<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub exclude_segment_ids: Option<Vec<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub topic_id: Option<str> = .None,
+
+    /// An A/B test against Variant B. `Some(Some(..))` adds Variant B as a copy of the
+    /// campaign when there is none, then applies the changes. `.Some(.None)` removes
+    /// Variant B and the test.
+    @std.Json(omit_empty: true)
+    pub ab_test: Option<Option<AbTestInput>> = .None,
+    /// UTM parameters for every web link in the email. `Some(Some(..))` turns them on
+    /// or changes values. `.Some(.None)` turns them off.
+    @std.Json(omit_empty: true)
+    pub utm: Option<Option<UtmInput>> = .None,
+}
+
+/// The A/B test of `CampaignInput`.
+@derive(std.Json, std.Eq)
+pub struct AbTestInput {
+    /// How the test splits the audience. A new test defaults to `Winner`.
+    @std.Json(omit_empty: true)
+    pub mode: Option<AbTestMode> = .None,
+    /// For `Winner`: the share of the audience in the test group, 10 to 50. A new test
+    /// defaults to 20.
+    @std.Json(omit_empty: true)
+    pub test_percent: Option<i32> = .None,
+    /// For `Winner`: how long the test runs before the winner goes out, 60 to 10,080
+    /// minutes. A new test defaults to 240.
+    @std.Json(omit_empty: true)
+    pub test_minutes: Option<i32> = .None,
+    /// Changes to Variant B. A new Variant B starts as a copy of the campaign subject,
+    /// preview text and body.
+    @std.Json(omit_empty: true)
+    pub b: Option<AbTestVariantInput> = .None,
+}
+
+/// The changes to Variant B in `AbTestInput`.
+@derive(std.Json, std.Eq)
+pub struct AbTestVariantInput {
+    /// The subject of Variant B.
+    @std.Json(omit_empty: true)
+    pub subject: Option<str> = .None,
+    /// The preview text of Variant B.
+    @std.Json(omit_empty: true)
+    pub preheader: Option<str> = .None,
+
+    /// `Visual` keeps Variant B as editor blocks, and `Html` keeps its HTML as written.
+    @std.Json(omit_empty: true)
+    pub editor: Option<EmailEditor> = .None,
+    /// The whole of Variant B as HTML.
+    @std.Json(omit_empty: true)
+    pub html: Option<str> = .None,
+    /// The plain text part of an HTML variant. `.Some(.None)` makes it from the HTML.
+    @std.Json(omit_empty: true)
+    pub text: Option<Option<str>> = .None,
+    /// The editor document of Variant B. When you send both, `html` wins.
+    @std.Json(omit_empty: true)
+    pub content: Option<Map<str, std.json.Value>> = .None,
+}
+
+/// The UTM parameters of `CampaignInput`.
+@derive(std.Json, std.Eq)
+pub struct UtmInput {
+    /// The `utm_source` value, 1 to 200 characters. The API default is `inboxjot`.
+    @std.Json(omit_empty: true)
+    pub source: Option<str> = .None,
+    /// The `utm_medium` value, 1 to 200 characters. The API default is `email`.
+    @std.Json(omit_empty: true)
+    pub medium: Option<str> = .None,
+    /// The `utm_campaign` value, 1 to 200 characters. The API default is the campaign
+    /// name.
+    @std.Json(omit_empty: true)
+    pub campaign: Option<str> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct ListCampaigns {
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub status: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub sort: Option<CampaignSort> = .None,
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum CampaignSort {
+    Sent,
+    Name,
+}
+
+/// The API name of the value, such as `sent`.
+pub fn CampaignSort.as_str(value: CampaignSort) -> str {
+    match value {
+        .Sent => "sent",
+        .Name => "name",
+    }
+}
+
+impl std.Json for CampaignSort {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> CampaignSort fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> CampaignSort fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "sent" => .Sent,
+            "name" => .Name,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "CampaignSort", found: .Str },
+        }
+    }
+    fn absent() -> CampaignSort fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "CampaignSort", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct Named {
+    pub id: str,
+    pub name: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Campaign {
+    pub id: str,
+    pub name: str,
+    pub status: CampaignStatus,
+
+    pub from: str,
+    pub reply_to: Option<str>,
+    pub subject: str,
+    pub preheader: str,
+    /// `Visual` when the email is editor blocks, or `Html` when its HTML is kept as
+    /// written.
+    pub editor: EmailEditor,
+    pub html: Option<str>,
+    pub text: Option<str>,
+    /// `Custom` when the plain text of an HTML email was written, otherwise
+    /// `Generated`.
+    pub text_mode: TextMode,
+
+    pub template_id: Option<str>,
+    pub template: Option<Named>,
+    pub include_segment_ids: Vec<str>,
+    pub include_segments: Vec<Named>,
+    pub exclude_segment_ids: Vec<str>,
+    pub exclude_segments: Vec<Named>,
+    pub topic_id: str,
+    pub topic: Option<Named>,
+
+    pub audience_count: Option<i32>,
+    pub queued_count: i32,
+    pub skipped_count: i32,
+    pub paused_reason: Option<CampaignPauseReason>,
+    pub failure_reason: Option<str>,
+
+    pub scheduled_at: Option<str>,
+    pub started_at: Option<str>,
+    pub completed_at: Option<str>,
+    /// Whether it goes out at `local_send_at` in each contact's own time zone.
+    pub send_in_contact_time_zone: bool,
+    /// The local time each contact gets it, without an offset, when it goes out in
+    /// each contact's time zone.
+    pub local_send_at: Option<str>,
+    /// The time zone used for contacts with no time zone, when it goes out in each
+    /// contact's time zone.
+    pub time_zone: Option<str>,
+
+    /// The A/B test against Variant B. `.None` when the campaign has no Variant B.
+    pub ab_test: Option<AbTest>,
+    /// The picked winner of a `Winner` A/B test.
+    pub ab_winner: Option<AbTestWinner>,
+    /// How the campaign spreads its audience over several days. `.None` when it sends
+    /// to everyone at once.
+    pub gradual: Option<GradualSend>,
+    /// The UTM parameters added to every web link in the email. `.None` when the
+    /// campaign adds none.
+    pub utm: Option<Utm>,
+
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+/// The A/B test of a campaign.
+@derive(std.Json, std.Eq)
+pub struct AbTest {
+    /// How the test splits the audience.
+    pub mode: AbTestMode,
+    /// For `Winner`: the share of the audience in the test group, 10 to 50.
+    pub test_percent: i32,
+    /// For `Winner`: how long the test runs before the winner goes out, in minutes.
+    pub test_minutes: i32,
+    /// Variant B. Variant A is the campaign itself.
+    pub b: AbTestVariant,
+}
+
+/// Variant B of an A/B test.
+@derive(std.Json, std.Eq)
+pub struct AbTestVariant {
+    /// The subject of this variant.
+    pub subject: str,
+    /// The preview text of this variant.
+    pub preheader: str,
+    /// `Visual` when the variant is editor blocks, or `Html` when its HTML is kept as
+    /// written.
+    pub editor: EmailEditor,
+    /// The HTML of this variant. `.None` before there is content.
+    pub html: Option<str>,
+    /// The plain text version.
+    pub text: Option<str>,
+    /// `Custom` when the plain text of an HTML variant was written, otherwise
+    /// `Generated`.
+    pub text_mode: TextMode,
+    /// The editor document of this variant. `.None` when the response leaves it out.
+    @std.Json(omit_empty: true)
+    pub content: Option<Map<str, std.json.Value>> = .None,
+}
+
+/// How a campaign spreads its audience over several days.
+@derive(std.Json, std.Eq)
+pub struct GradualSend {
+    /// Emails on the first day: 25, 50, 100, 250 or 500.
+    pub first_day: i32,
+    /// How the daily volume grows. The last day sends the rest of the audience.
+    pub growth: GradualGrowth,
+    /// Emails sent before the plan restarted after a pause of 7 days or more.
+    pub restart_offset: i32,
+}
+
+/// The UTM parameters that a campaign adds to every web link.
+@derive(std.Json, std.Eq)
+pub struct Utm {
+    /// The `utm_source` value.
+    pub source: str,
+    /// The `utm_medium` value.
+    pub medium: str,
+    /// The `utm_campaign` value.
+    pub campaign: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct CampaignListItem {
+    pub id: str,
+    pub name: str,
+    pub status: CampaignStatus,
+    pub subject: str,
+
+    pub include_segments: Vec<Named>,
+    pub exclude_segments: Vec<Named>,
+    pub topic: Option<Named>,
+
+    pub audience_count: Option<i32>,
+    pub queued_count: i32,
+    pub skipped_count: i32,
+    pub paused_reason: Option<CampaignPauseReason>,
+
+    pub scheduled_at: Option<str>,
+    pub started_at: Option<str>,
+    pub completed_at: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+
+    pub stats: Option<CampaignSummary>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct CampaignSummary {
+    pub delivered: i32,
+    pub opened: i32,
+    pub clicked: i32,
+}
+
+@derive(std.Json, std.Eq)
+pub struct CampaignPage {
+    pub data: Vec<CampaignListItem>,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum CampaignStatus {
+    Draft,
+    Scheduled,
+    Sending,
+    Paused,
+    Failed,
+    Sent,
+    Canceled,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `draft`.
+pub fn CampaignStatus.as_str(value: CampaignStatus) -> str {
+    match value {
+        .Draft => "draft",
+        .Scheduled => "scheduled",
+        .Sending => "sending",
+        .Paused => "paused",
+        .Failed => "failed",
+        .Sent => "sent",
+        .Canceled => "canceled",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for CampaignStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> CampaignStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> CampaignStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "draft" => .Draft,
+            "scheduled" => .Scheduled,
+            "sending" => .Sending,
+            "paused" => .Paused,
+            "failed" => .Failed,
+            "sent" => .Sent,
+            "canceled" => .Canceled,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> CampaignStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "CampaignStatus", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum CampaignPauseReason {
+    Manual,
+    DailyLimit,
+    Gradual,
+    BounceRate,
+    ComplaintRate,
+    SendingPaused,
+    DomainUnverified,
+    NoPlan,
+    PlanLimit,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `manual`.
+pub fn CampaignPauseReason.as_str(value: CampaignPauseReason) -> str {
+    match value {
+        .Manual => "manual",
+        .DailyLimit => "daily_limit",
+        .Gradual => "gradual",
+        .BounceRate => "bounce_rate",
+        .ComplaintRate => "complaint_rate",
+        .SendingPaused => "sending_paused",
+        .DomainUnverified => "domain_unverified",
+        .NoPlan => "no_plan",
+        .PlanLimit => "plan_limit",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for CampaignPauseReason {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> CampaignPauseReason fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> CampaignPauseReason fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "manual" => .Manual,
+            "daily_limit" => .DailyLimit,
+            "gradual" => .Gradual,
+            "bounce_rate" => .BounceRate,
+            "complaint_rate" => .ComplaintRate,
+            "sending_paused" => .SendingPaused,
+            "domain_unverified" => .DomainUnverified,
+            "no_plan" => .NoPlan,
+            "plan_limit" => .PlanLimit,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> CampaignPauseReason fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "CampaignPauseReason", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct QueuedIds {
+    pub ids: Vec<str>,
+}
+
+/// The A/B test results of a campaign.
+@derive(std.Json, std.Eq)
+pub struct AbTestReport {
+    /// How the test splits the audience.
+    pub mode: AbTestMode,
+    /// For `Winner`: the share of the audience in the test group.
+    pub test_percent: i32,
+    /// For `Winner`: how long the test runs, in minutes.
+    pub test_minutes: i32,
+    /// For `Winner`: when the test ends and the winner goes to the rest. The test time
+    /// starts when the whole test group has gone out. `.None` until then.
+    pub ends_at: Option<str>,
+
+    /// The variant that won. `.None` until there is a winner.
+    pub winner: Option<AbTestWinner>,
+    /// Whether the difference in click rate is likely real (a two-proportion test at
+    /// p < 0.05). When `false`, show "No clear difference".
+    pub is_significant: bool,
+
+    /// Variant A: the campaign subject, preview text and body, and its results.
+    pub a: AbTestVariantReport,
+    /// Variant B: its subject, preview text and body, and its results.
+    pub b: AbTestVariantReport,
+}
+
+/// How an A/B test splits the audience.
+@derive(Copy, std.Eq, std.Show)
+pub enum AbTestMode {
+    /// A goes to half the audience and B to the other half.
+    Split,
+    /// A and B go to a test group, then the variant with more human clicks goes to
+    /// the rest.
+    Winner,
+    /// A mode this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `split`.
+pub fn AbTestMode.as_str(value: AbTestMode) -> str {
+    match value {
+        .Split => "split",
+        .Winner => "winner",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AbTestMode {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AbTestMode fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AbTestMode fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "split" => .Split,
+            "winner" => .Winner,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AbTestMode fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AbTestMode", found: .Missing }
+    }
+}
+
+/// The variant that won an A/B test.
+@derive(Copy, std.Eq, std.Show)
+pub enum AbTestWinner {
+    /// The campaign itself.
+    A,
+    /// Variant B of the A/B test.
+    B,
+    /// A variant this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `a`.
+pub fn AbTestWinner.as_str(value: AbTestWinner) -> str {
+    match value {
+        .A => "a",
+        .B => "b",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AbTestWinner {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AbTestWinner fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AbTestWinner fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "a" => .A,
+            "b" => .B,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AbTestWinner fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AbTestWinner", found: .Missing }
+    }
+}
+
+/// One variant of an A/B test and its results.
+@derive(std.Json, std.Eq)
+pub struct AbTestVariantReport {
+    /// The subject of this variant.
+    pub subject: str,
+    /// The preview text of this variant.
+    pub preheader: str,
+    /// The HTML of this variant's body, with variables kept as placeholders. `.None`
+    /// before there is content.
+    pub html: Option<str>,
+
+    /// Emails sent.
+    pub sent: u64,
+    /// Emails delivered.
+    pub delivered: u64,
+    /// Emails opened by a person. Opens by Apple Mail Privacy Protection and link
+    /// scanners are left out.
+    pub opened: u64,
+    /// Emails clicked by a person. Clicks by link scanners are left out.
+    pub clicked: u64,
+}
+
+@derive(std.Json)
+priv struct VersionQuery {
+    @std.Json(omit_empty: true)
+    variant: Option<CampaignVariant>,
+    @std.Json(flatten: true)
+    params: ListVersions,
+}
+
+priv fn Campaigns.version_query(api: Campaigns, params: ListVersions = ListVersions {}) -> str {
+    encode_query(VersionQuery { variant: api.variant, params: params.clone() })
+}

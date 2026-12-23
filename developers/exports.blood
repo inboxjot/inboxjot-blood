@@ -1,0 +1,251 @@
+namespace inboxjot
+
+/// Exports of workspace data to a file. Get it with `Client.exports`.
+pub struct Exports {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// Exports of workspace data to a file.
+pub fn Client.exports(client: Client) -> Exports {
+    Exports { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Exports.with_idempotency_key(move api: Exports, key: str) -> Exports {
+    Exports { key: .Some(key.clone()), ..api }
+}
+
+/// Lists the 20 latest exports of the workspace, newest first.
+pub fn Exports.list(api: Exports) -> Vec<Export>
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "exports"])?
+}
+
+/// Queues an export. Call `Exports.get` until `status` is `completed`, then
+/// download the file from `download_url`.
+pub fn Exports.create(api: Exports, export: CreateExport) -> Export
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(export.encode()), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "exports"], call)?
+}
+
+/// Gets an export. A completed export has a `download_url`.
+pub fn Exports.get(api: Exports, export_id: str) -> Export
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "exports", export_id.clone()])?
+}
+
+/// What `Exports.create` exports, with the filters of that kind.
+@derive(std.Eq)
+pub enum CreateExport {
+    /// The contacts to export. The default filters export every contact.
+    Contacts(ContactExportFilters),
+    /// The emails to export.
+    Emails(EmailExportFilters),
+    /// The suppressions to export.
+    Suppressions(SuppressionExportFilters),
+    /// The API requests to export.
+    Logs(LogExportFilters),
+    /// The audit events to export. Only an admin can export them.
+    AuditEvents(AuditExportFilters),
+    /// The webhook deliveries to export.
+    WebhookDeliveries(WebhookDeliveryExportFilters),
+    /// The daily email counts to export.
+    Analytics(AnalyticsExportFilters),
+    /// The received messages to export.
+    Messages(MessageExportFilters),
+}
+
+priv fn CreateExport.encode(value: CreateExport) -> str {
+    match value {
+        .Contacts(filters) => encode_export("contacts", filters),
+        .Emails(filters) => encode_export("emails", filters),
+        .Suppressions(filters) => encode_export("suppressions", filters),
+        .Logs(filters) => encode_export("logs", filters),
+        .AuditEvents(filters) => encode_export("audit_events", filters),
+        .WebhookDeliveries(filters) => encode_export("webhook_deliveries", filters),
+        .Analytics(filters) => encode_export("analytics", filters),
+        .Messages(filters) => encode_export("messages", filters),
+    }
+}
+
+priv fn encode_export<T: std.Json>(kind: str, filters: T) -> str {
+    let encoded = std.json.encode(filters)
+    "{\"kind\":\"$kind\",\"filters\":$encoded}"
+}
+
+/// The contacts of a `CreateExport.Contacts` export.
+@derive(std.Json, std.Eq)
+pub struct ContactExportFilters {
+    /// Export only the contacts with this status.
+    @std.Json(omit_empty: true)
+    pub status: Option<ContactStatus> = .None,
+    /// Export only the contacts in this segment, by id or alias.
+    @std.Json(omit_empty: true)
+    pub segment_id: Option<str> = .None,
+    /// Export only the contacts that match this text, up to 200 characters.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+}
+
+/// The emails of a `CreateExport.Emails` export.
+@derive(std.Json, std.Eq)
+pub struct EmailExportFilters {
+    /// Text to find in the emails.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+    /// One status or a comma-separated list, such as `delivered,opened`.
+    @std.Json(omit_empty: true)
+    pub status: Option<str> = .None,
+    /// `is` keeps the emails with a status in `status`. `not` keeps the others. The
+    /// API default is `is`.
+    @std.Json(omit_empty: true)
+    pub status_op: Option<str> = .None,
+    /// Export only the emails from this source.
+    @std.Json(omit_empty: true)
+    pub source: Option<EmailSource> = .None,
+    /// Export only the emails sent after this time.
+    @std.Json(omit_empty: true)
+    pub sent_after: Option<str> = .None,
+    /// Export only the emails sent before this time.
+    @std.Json(omit_empty: true)
+    pub sent_before: Option<str> = .None,
+
+    /// `sent` or `to`. The API default is `sent`.
+    @std.Json(omit_empty: true)
+    pub sort: Option<str> = .None,
+    /// `asc` or `desc`. The API default is `desc`.
+    @std.Json(omit_empty: true)
+    pub direction: Option<str> = .None,
+    /// The file format: `csv` or `json`. The API default is `csv`.
+    @std.Json(omit_empty: true)
+    pub format: Option<str> = .None,
+    /// Export only the emails with these ids, up to 1,000.
+    @std.Json(omit_empty: true)
+    pub ids: Option<Vec<str>> = .None,
+}
+
+/// The suppressions of a `CreateExport.Suppressions` export.
+@derive(std.Json, std.Eq)
+pub struct SuppressionExportFilters {
+    /// `bounce`, `complaint` or `manual`.
+    @std.Json(omit_empty: true)
+    pub reason: Option<str> = .None,
+    /// Text to find in the email address.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+}
+
+/// The API requests of a `CreateExport.Logs` export.
+@derive(std.Json, std.Eq)
+pub struct LogExportFilters {
+    /// `succeeded` or `failed`.
+    @std.Json(omit_empty: true)
+    pub outcome: Option<str> = .None,
+    /// Export only the requests of one API key or connected app, by its id.
+    @std.Json(omit_empty: true)
+    pub api_key_id: Option<str> = .None,
+    /// A request id, or text to find in the method and the path.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+}
+
+/// The audit events of a `CreateExport.AuditEvents` export.
+@derive(std.Json, std.Eq)
+pub struct AuditExportFilters {
+    /// Export only the events of this category.
+    @std.Json(omit_empty: true)
+    pub category: Option<str> = .None,
+    /// Text to find in the events, up to 200 characters.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+}
+
+/// The webhook deliveries of a `CreateExport.WebhookDeliveries` export.
+@derive(std.Json, std.Eq)
+pub struct WebhookDeliveryExportFilters {
+    /// One webhook id or a comma-separated list.
+    @std.Json(omit_empty: true)
+    pub endpoint_id: Option<str> = .None,
+    /// One event type or a comma-separated list, such as
+    /// `email.delivered,email.bounced`.
+    @std.Json(omit_empty: true)
+    pub event_type: Option<str> = .None,
+    /// A delivery id, an event id or an email id.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+    /// `succeeded`, `retrying` or `failed`.
+    @std.Json(omit_empty: true)
+    pub outcome: Option<str> = .None,
+}
+
+/// The date range and the emails of a `CreateExport.Analytics` export. The API
+/// needs `from`, `to` and `timezone`.
+@derive(std.Json, std.Eq)
+pub struct AnalyticsExportFilters {
+    /// The first day of the range, as `YYYY-MM-DD`.
+    @std.Json(omit_empty: true)
+    pub from: Option<str> = .None,
+    /// The last day of the range, as `YYYY-MM-DD`. The range is 1 to 400 days.
+    @std.Json(omit_empty: true)
+    pub to: Option<str> = .None,
+    /// The IANA time zone of the days, such as `Europe/Berlin`.
+    @std.Json(omit_empty: true)
+    pub timezone: Option<str> = .None,
+
+    /// Counts only the emails sent from these domains, up to 100.
+    @std.Json(omit_empty: true)
+    pub domain_ids: Option<Vec<str>> = .None,
+    /// `transactional` or `campaign`. Counts only emails of this kind.
+    @std.Json(omit_empty: true)
+    pub email_kind: Option<str> = .None,
+    /// Counts only emails from this source, such as `api` or `smtp`.
+    @std.Json(omit_empty: true)
+    pub email_source: Option<str> = .None,
+}
+
+/// The received messages of a `CreateExport.Messages` export.
+@derive(std.Json, std.Eq)
+pub struct MessageExportFilters {
+    /// Export only the messages with one of these comma-separated statuses.
+    @std.Json(omit_empty: true)
+    pub status: Option<str> = .None,
+    /// Export only the messages that reached this inbox.
+    @std.Json(omit_empty: true)
+    pub inbox_id: Option<str> = .None,
+    /// Export only the messages with this text in the subject or the sender address.
+    @std.Json(omit_empty: true)
+    pub search: Option<str> = .None,
+    /// Export only the messages with this tag.
+    @std.Json(omit_empty: true)
+    pub tag: Option<str> = .None,
+}
+
+/// An export and its progress.
+@derive(std.Json, std.Eq)
+pub struct Export {
+    /// The export id.
+    pub id: str,
+    /// What the export holds: `contacts`, `emails`, `suppressions`, `logs`,
+    /// `audit_events`, `webhook_deliveries`, `analytics` or `messages`.
+    pub kind: str,
+    /// `queued`, `exporting`, `completed` or `failed`.
+    pub status: str,
+    /// The name of the file.
+    pub file_name: str,
+    /// How many rows the export has written.
+    pub row_count: i32,
+    /// Why the export failed. `.None` when it did not fail.
+    pub error: Option<str>,
+    /// A link to download the file. It works for 10 minutes. Only a completed export
+    /// from `Exports.get` has it.
+    pub download_url: Option<str>,
+    /// When the export started.
+    pub created_at: str,
+    /// When the export finished. `.None` until then.
+    pub completed_at: Option<str>,
+}

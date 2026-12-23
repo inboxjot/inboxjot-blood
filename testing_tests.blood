@@ -1,0 +1,24 @@
+namespace inboxjot
+
+priv const TEST_URL: str = "https://api.inboxjot.com"
+
+/// Answers every request with `body` and status 200, and forgets the earlier requests.
+priv fn reply_ok(body: str) needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.clear_requests()
+    reply_always(200, [], body)
+}
+
+priv fn reply_always(status: u16, headers: [(str, str)], body: str) needs { http.ClientStubCtrl } {
+    let sent = http.ClientHeaders.new()
+    for header in headers { sent.append(header.0, header.1) ?? () }
+    http.ClientStubCtrl.set_default_reply(.Some(.Ok { status, headers: sent, body: std.bytes.of_str(body) }))
+}
+
+priv fn assert_sent(method: http.Method, path: str, idempotency_key: Option<str>)
+    needs { http.ClientStubCtrl, std.test.Asserts } {
+    let requests = http.ClientStubCtrl.requests()
+    std.test.assert_eq("request count", requests.len(), 1)
+    std.test.assert_eq("url", requests[0].url, "$TEST_URL$path")
+    assert requests[0].method == method
+    assert requests[0].headers.get("Idempotency-Key") == idempotency_key
+}

@@ -1,0 +1,655 @@
+namespace inboxjot
+
+test "api keys methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").api_keys().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","name":"text","created_at":"text","last_used_at":"text","status":"active","permission":"full","scopes":["emails:read"],"domain_id":"text","domain_name":"text","expires_at":"text"}],"prev_cursor":"text","next_cursor":"text","total":1}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/api-keys", .None)
+
+        reply_ok(r#"{"id":"text","workspace_id":"text","creator_id":"text","name":"text","token":"text","status":"active","permission":"full","scopes":["emails:read"],"domain_id":"text","ip_allowlist":["text"],"allowed_events":["text"],"signing_secret":"text","expires_at":"text","previous_expires_at":"text","last_used_at":"text","created_at":"text","updated_at":"text"}"#)
+        let _ = api.create(CreateApiKey { name: "text" })?
+        assert_sent(.Post, "/v1/api-keys", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","created_at":"text","last_used_at":"text","status":"active","permission":"full","scopes":["emails:read"],"domain_id":"text","ip_allowlist":["text"],"allowed_events":["text"],"expires_at":"text","creator_name":"text","previous_expires_at":"text","domain_name":"text","sent_last_30_days":1,"delivered_last_30_days":1,"bounced_last_30_days":1,"requests_last_30_days":1,"errors_last_30_days":1,"requests_per_second":1,"recent_emails":[{"id":"text","to":["text"],"subject":"text","status":"scheduled","created_at":"text"}],"recent_requests":[{"request_id":"text","method":"text","path":"text","status":1,"duration_ms":1,"ip_address":"text","occurred_at":"text"}]}"#)
+        let _ = api.get("key_id_1")?
+        assert_sent(.Get, "/v1/api-keys/key_id_1", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","previous_expires_at":"text","token":"text","signing_secret":"text"}"#)
+        let _ = api.roll("key_id_1")?
+        assert_sent(.Post, "/v1/api-keys/key_id_1/roll", .None)
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("key_id_1")?
+        assert_sent(.Delete, "/v1/api-keys/key_id_1", .Some("key_1"))
+    }
+}
+
+test "automations methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").automations().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"next_cursor":"text","prev_cursor":"text","data":[{"id":"text","name":"text","description":"text","status":"draft","trigger":{"type":"event","event":"user.created","conditions":null},"entered_count":1,"active_count":1,"sent_count":1,"turned_on_at":"text","created_at":"text","updated_at":"text","trigger_label":"text"}]}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/automations", .None)
+
+        reply_ok(r#"{"id":"text","workspace_id":"text","name":"text","description":"text","status":"draft","trigger":{"type":"event","event":"user.created","conditions":null},"steps":{"key":{"type":"send_email","id":"stp_1","template_id":"tpl_1","from":"","subject":"","next":null}},"first_step_id":"text","exit":{"events":[{"event":"text","conditions":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme","filter":null}]}}],"conditions":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme","filter":null}]}},"allow_reentry":true,"entered_count":1,"active_count":1,"completed_count":1,"exited_count":1,"sent_count":1,"creator_id":"text","turned_on_at":"text","created_at":"text","updated_at":"text","trigger_label":"text","templates":[{"id":"text","name":"text","subject":"text","from":"text","preheader":"text"}],"segments":[{"id":"text","name":"text","type":"static"}],"step_stats":{"key":{"waiting":1,"sent":1,"opened":1,"clicked":1,"unsubscribed":1,"yes":1,"no":1,"paths":[1]}},"problems":[{"step_id":"text","message":"text"}]}"#)
+        let _ = api.get("automation_id_1")?
+        assert_sent(.Get, "/v1/automations/automation_id_1", .None)
+
+        reply_ok(r#"{"id":"text","workspace_id":"text","name":"text","description":"text","status":"draft","trigger":{"type":"event","event":"user.created","conditions":null},"steps":{"key":{"type":"send_email","id":"stp_1","template_id":"tpl_1","from":"","subject":"","next":null}},"first_step_id":"text","exit":{"events":[{"event":"text","conditions":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme","filter":null}]}}],"conditions":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme","filter":null}]}},"allow_reentry":true,"entered_count":1,"active_count":1,"completed_count":1,"exited_count":1,"sent_count":1,"creator_id":"text","turned_on_at":"text","created_at":"text","updated_at":"text","trigger_label":"text","templates":[{"id":"text","name":"text","subject":"text","from":"text","preheader":"text"}],"segments":[{"id":"text","name":"text","type":"static"}],"step_stats":{"key":{"waiting":1,"sent":1,"opened":1,"clicked":1,"unsubscribed":1,"yes":1,"no":1,"paths":[1]}},"problems":[{"step_id":"text","message":"text"}]}"#)
+        let _ = api.update_status("automation_id_1", UpdateAutomationStatus { status: AutomationStatus.On })?
+        assert_sent(.Post, "/v1/automations/automation_id_1/status", .Some("key_1"))
+    }
+}
+
+test "brands methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").brands().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","name":"text","slug":"text","logo_url":"text","is_default":true,"default_topic_id":"text","topic_count":1,"created_at":"text","updated_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/brands", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","slug":"text","logo_url":"text","is_default":true,"default_topic_id":"text","topic_count":1,"created_at":"text","updated_at":"text"}"#)
+        let _ = api.create(BrandInput { name: "text" })?
+        assert_sent(.Post, "/v1/brands", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","slug":"text","logo_url":"text","is_default":true,"default_topic_id":"text","topic_count":1,"created_at":"text","updated_at":"text"}"#)
+        let _ = api.get("brand_id_1")?
+        assert_sent(.Get, "/v1/brands/brand_id_1", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","slug":"text","logo_url":"text","is_default":true,"default_topic_id":"text","topic_count":1,"created_at":"text","updated_at":"text"}"#)
+        let _ = api.update("brand_id_1", BrandInput { name: "text" })?
+        assert_sent(.Patch, "/v1/brands/brand_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("brand_id_1")?
+        assert_sent(.Delete, "/v1/brands/brand_id_1", .Some("key_1"))
+    }
+}
+
+test "campaigns methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").campaigns().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","name":"text","status":"draft","subject":"text","include_segments":[{"id":"text","name":"text"}],"exclude_segments":[{"id":"text","name":"text"}],"topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","scheduled_at":"text","started_at":"text","completed_at":"text","created_at":"text","updated_at":"text","stats":{"delivered":1,"opened":1,"clicked":1}}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/campaigns", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","status":"draft","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","template_id":"text","template":{"id":"text","name":"text"},"include_segment_ids":["text"],"include_segments":[{"id":"text","name":"text"}],"exclude_segment_ids":["text"],"exclude_segments":[{"id":"text","name":"text"}],"topic_id":"text","topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","failure_reason":"text","scheduled_at":"text","started_at":"text","completed_at":"text","send_in_contact_time_zone":true,"local_send_at":"text","time_zone":"text","ab_test":{"mode":"split","test_percent":1,"test_minutes":1,"b":{"subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"key":{"plan":"pro"}}}},"ab_winner":"a","gradual":{"first_day":1,"growth":"fixed","restart_offset":1},"utm":{"source":"text","medium":"text","campaign":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.create()?
+        assert_sent(.Post, "/v1/campaigns", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","status":"draft","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","template_id":"text","template":{"id":"text","name":"text"},"include_segment_ids":["text"],"include_segments":[{"id":"text","name":"text"}],"exclude_segment_ids":["text"],"exclude_segments":[{"id":"text","name":"text"}],"topic_id":"text","topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","failure_reason":"text","scheduled_at":"text","started_at":"text","completed_at":"text","send_in_contact_time_zone":true,"local_send_at":"text","time_zone":"text","ab_test":{"mode":"split","test_percent":1,"test_minutes":1,"b":{"subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"key":{"plan":"pro"}}}},"ab_winner":"a","gradual":{"first_day":1,"growth":"fixed","restart_offset":1},"utm":{"source":"text","medium":"text","campaign":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.get("campaign_id_1")?
+        assert_sent(.Get, "/v1/campaigns/campaign_id_1", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","status":"draft","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","template_id":"text","template":{"id":"text","name":"text"},"include_segment_ids":["text"],"include_segments":[{"id":"text","name":"text"}],"exclude_segment_ids":["text"],"exclude_segments":[{"id":"text","name":"text"}],"topic_id":"text","topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","failure_reason":"text","scheduled_at":"text","started_at":"text","completed_at":"text","send_in_contact_time_zone":true,"local_send_at":"text","time_zone":"text","ab_test":{"mode":"split","test_percent":1,"test_minutes":1,"b":{"subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"key":{"plan":"pro"}}}},"ab_winner":"a","gradual":{"first_day":1,"growth":"fixed","restart_offset":1},"utm":{"source":"text","medium":"text","campaign":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.update("campaign_id_1")?
+        assert_sent(.Patch, "/v1/campaigns/campaign_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("campaign_id_1")?
+        assert_sent(.Delete, "/v1/campaigns/campaign_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","status":"draft","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","template_id":"text","template":{"id":"text","name":"text"},"include_segment_ids":["text"],"include_segments":[{"id":"text","name":"text"}],"exclude_segment_ids":["text"],"exclude_segments":[{"id":"text","name":"text"}],"topic_id":"text","topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","failure_reason":"text","scheduled_at":"text","started_at":"text","completed_at":"text","send_in_contact_time_zone":true,"local_send_at":"text","time_zone":"text","ab_test":{"mode":"split","test_percent":1,"test_minutes":1,"b":{"subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"key":{"plan":"pro"}}}},"ab_winner":"a","gradual":{"first_day":1,"growth":"fixed","restart_offset":1},"utm":{"source":"text","medium":"text","campaign":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.send("campaign_id_1")?
+        assert_sent(.Post, "/v1/campaigns/campaign_id_1/send", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","status":"draft","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","template_id":"text","template":{"id":"text","name":"text"},"include_segment_ids":["text"],"include_segments":[{"id":"text","name":"text"}],"exclude_segment_ids":["text"],"exclude_segments":[{"id":"text","name":"text"}],"topic_id":"text","topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","failure_reason":"text","scheduled_at":"text","started_at":"text","completed_at":"text","send_in_contact_time_zone":true,"local_send_at":"text","time_zone":"text","ab_test":{"mode":"split","test_percent":1,"test_minutes":1,"b":{"subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"key":{"plan":"pro"}}}},"ab_winner":"a","gradual":{"first_day":1,"growth":"fixed","restart_offset":1},"utm":{"source":"text","medium":"text","campaign":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.cancel("campaign_id_1")?
+        assert_sent(.Post, "/v1/campaigns/campaign_id_1/cancel", .Some("key_1"))
+
+        reply_ok(r#"{"ids":["text"]}"#)
+        let _ = api.send_test("campaign_id_1", SendTestCampaign { to: ["text"] })?
+        assert_sent(.Post, "/v1/campaigns/campaign_id_1/test", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","status":"draft","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","template_id":"text","template":{"id":"text","name":"text"},"include_segment_ids":["text"],"include_segments":[{"id":"text","name":"text"}],"exclude_segment_ids":["text"],"exclude_segments":[{"id":"text","name":"text"}],"topic_id":"text","topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","failure_reason":"text","scheduled_at":"text","started_at":"text","completed_at":"text","send_in_contact_time_zone":true,"local_send_at":"text","time_zone":"text","ab_test":{"mode":"split","test_percent":1,"test_minutes":1,"b":{"subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"key":{"plan":"pro"}}}},"ab_winner":"a","gradual":{"first_day":1,"growth":"fixed","restart_offset":1},"utm":{"source":"text","medium":"text","campaign":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.pause("campaign_id_1")?
+        assert_sent(.Post, "/v1/campaigns/campaign_id_1/pause", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","status":"draft","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","template_id":"text","template":{"id":"text","name":"text"},"include_segment_ids":["text"],"include_segments":[{"id":"text","name":"text"}],"exclude_segment_ids":["text"],"exclude_segments":[{"id":"text","name":"text"}],"topic_id":"text","topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","failure_reason":"text","scheduled_at":"text","started_at":"text","completed_at":"text","send_in_contact_time_zone":true,"local_send_at":"text","time_zone":"text","ab_test":{"mode":"split","test_percent":1,"test_minutes":1,"b":{"subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"key":{"plan":"pro"}}}},"ab_winner":"a","gradual":{"first_day":1,"growth":"fixed","restart_offset":1},"utm":{"source":"text","medium":"text","campaign":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.resume("campaign_id_1")?
+        assert_sent(.Post, "/v1/campaigns/campaign_id_1/resume", .Some("key_1"))
+
+        reply_ok(r#"{"mode":"split","test_percent":1,"test_minutes":1,"ends_at":"text","winner":"a","is_significant":true,"a":{"sent":1,"delivered":1,"opened":1,"clicked":1,"subject":"text","preheader":"text","html":"text"},"b":{"sent":1,"delivered":1,"opened":1,"clicked":1,"subject":"text","preheader":"text","html":"text"}}"#)
+        let _ = api.get_ab_test("campaign_id_1")?
+        assert_sent(.Get, "/v1/campaigns/campaign_id_1/ab-test", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","status":"draft","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","template_id":"text","template":{"id":"text","name":"text"},"include_segment_ids":["text"],"include_segments":[{"id":"text","name":"text"}],"exclude_segment_ids":["text"],"exclude_segments":[{"id":"text","name":"text"}],"topic_id":"text","topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","failure_reason":"text","scheduled_at":"text","started_at":"text","completed_at":"text","send_in_contact_time_zone":true,"local_send_at":"text","time_zone":"text","ab_test":{"mode":"split","test_percent":1,"test_minutes":1,"b":{"subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"key":{"plan":"pro"}}}},"ab_winner":"a","gradual":{"first_day":1,"growth":"fixed","restart_offset":1},"utm":{"source":"text","medium":"text","campaign":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.pick_ab_test_winner("campaign_id_1", PickAbTestWinner { variant: CampaignVariant.A })?
+        assert_sent(.Post, "/v1/campaigns/campaign_id_1/ab-test/winner", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"id":"text","reason":"checkpoint","name":"text","editors":[{"kind":"user","id":"text","name":"text"}],"created_at":"text"}],"total":1,"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list_versions("campaign_id_1")?
+        assert_sent(.Get, "/v1/campaigns/campaign_id_1/versions", .None)
+
+        reply_ok(r#"{"id":"text","reason":"checkpoint","name":"text","editors":[{"kind":"user","id":"text","name":"text"}],"created_at":"text"}"#)
+        let _ = api.create_version("campaign_id_1", CreateVersion { name: "text" })?
+        assert_sent(.Post, "/v1/campaigns/campaign_id_1/versions", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","reason":"checkpoint","name":"text","editors":[{"kind":"user","id":"text","name":"text"}],"created_at":"text","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"plan":"pro"}}"#)
+        let _ = api.get_version("campaign_id_1", "version_id_1")?
+        assert_sent(.Get, "/v1/campaigns/campaign_id_1/versions/version_id_1", .None)
+
+        reply_ok(r#"{"id":"text","reason":"checkpoint","name":"text","editors":[{"kind":"user","id":"text","name":"text"}],"created_at":"text"}"#)
+        let _ = api.update_version("campaign_id_1", "version_id_1", UpdateVersion { name: .None })?
+        assert_sent(.Patch, "/v1/campaigns/campaign_id_1/versions/version_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","status":"draft","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","template_id":"text","template":{"id":"text","name":"text"},"include_segment_ids":["text"],"include_segments":[{"id":"text","name":"text"}],"exclude_segment_ids":["text"],"exclude_segments":[{"id":"text","name":"text"}],"topic_id":"text","topic":{"id":"text","name":"text"},"audience_count":1,"queued_count":1,"skipped_count":1,"paused_reason":"manual","failure_reason":"text","scheduled_at":"text","started_at":"text","completed_at":"text","send_in_contact_time_zone":true,"local_send_at":"text","time_zone":"text","ab_test":{"mode":"split","test_percent":1,"test_minutes":1,"b":{"subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"key":{"plan":"pro"}}}},"ab_winner":"a","gradual":{"first_day":1,"growth":"fixed","restart_offset":1},"utm":{"source":"text","medium":"text","campaign":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.restore_version("campaign_id_1", "version_id_1")?
+        assert_sent(.Post, "/v1/campaigns/campaign_id_1/versions/version_id_1/restore", .Some("key_1"))
+    }
+}
+
+test "contact imports methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").contact_imports().with_idempotency_key("key_1")
+
+        reply_ok(r#"[{"id":"text","workspace_id":"text","file_name":"text","file_key":"text","mapping":{"key":"text"},"status":"text","total_rows":1,"processed_rows":1,"created_count":1,"updated_count":1,"skipped_count":1,"errors":[{"row":1,"email":"text","reason":"text"}],"creator_id":"text","completed_at":"text","created_at":"text","updated_at":"text","segment_id":"text","topic_id":"text"}]"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/contact-imports", .None)
+
+        reply_ok(r#"{"upload_url":"text","key":"text"}"#)
+        let _ = api.create_upload_url(CreateImportUploadUrl { content_type: "text", size: 1 })?
+        assert_sent(.Post, "/v1/contact-imports/presign", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","workspace_id":"text","file_name":"text","file_key":"text","mapping":{"key":"text"},"status":"text","total_rows":1,"processed_rows":1,"created_count":1,"updated_count":1,"skipped_count":1,"errors":[{"row":1,"email":"text","reason":"text"}],"creator_id":"text","completed_at":"text","created_at":"text","updated_at":"text","segment_id":"text","topic_id":"text"}"#)
+        let _ = api.create(CreateContactImport { file_key: "text", file_name: "text", total_rows: 1, mapping: Map.new() })?
+        assert_sent(.Post, "/v1/contact-imports", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","workspace_id":"text","file_name":"text","file_key":"text","mapping":{"key":"text"},"status":"text","total_rows":1,"processed_rows":1,"created_count":1,"updated_count":1,"skipped_count":1,"errors":[{"row":1,"email":"text","reason":"text"}],"creator_id":"text","completed_at":"text","created_at":"text","updated_at":"text","segment_id":"text","topic_id":"text"}"#)
+        let _ = api.get("import_id_1")?
+        assert_sent(.Get, "/v1/contact-imports/import_id_1", .None)
+    }
+}
+
+test "contact properties methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").contact_properties()
+
+        reply_ok(r#"[{"id":"text","workspace_id":"text","key":"text","label":"text","type":"text","options":["text"],"created_at":"text","updated_at":"text"}]"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/contact-properties", .None)
+    }
+}
+
+test "contacts methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").contacts().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"id":"text","email":"text","user_id":"text","first_name":"text","last_name":"text","status":"subscribed","language":"text","timezone":"text","properties":{"key":{"plan":"pro"}},"segments":[{"id":"text","name":"text"}],"topics":[{"id":"text","name":"text","status":"subscribed","subscribed":true}],"brands":[{"id":"text","name":"text","status":"subscribed","paused_until":"text","unsubscribed_at":"text","unsubscribe_source":"text"}],"created_at":"text","updated_at":"text","created":true}"#)
+        let _ = api.create(CreateContact { email: "text" })?
+        assert_sent(.Post, "/v1/contacts", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"id":"text","email":"text","first_name":"text","last_name":"text","properties":{"key":{"plan":"pro"}},"status":"subscribed","is_suppressed":true,"segments":[{"id":"text","name":"text"}],"last_activity":{"type":"text","at":"text"},"created_at":"text"}],"prev_cursor":"text","next_cursor":"text","total":1}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/contacts", .None)
+
+        reply_ok(r#"{"id":"text","email":"text","user_id":"text","first_name":"text","last_name":"text","status":"subscribed","language":"text","timezone":"text","properties":{"key":{"plan":"pro"}},"segments":[{"id":"text","name":"text"}],"topics":[{"id":"text","name":"text","status":"subscribed","subscribed":true}],"brands":[{"id":"text","name":"text","status":"subscribed","paused_until":"text","unsubscribed_at":"text","unsubscribe_source":"text"}],"created_at":"text","updated_at":"text"}"#)
+        let _ = api.get("contact_id_or_email_1")?
+        assert_sent(.Get, "/v1/contacts/contact_id_or_email_1", .None)
+
+        reply_ok(r#"{"id":"text","email":"text","user_id":"text","first_name":"text","last_name":"text","status":"subscribed","language":"text","timezone":"text","properties":{"key":{"plan":"pro"}},"segments":[{"id":"text","name":"text"}],"topics":[{"id":"text","name":"text","status":"subscribed","subscribed":true}],"brands":[{"id":"text","name":"text","status":"subscribed","paused_until":"text","unsubscribed_at":"text","unsubscribe_source":"text"}],"created_at":"text","updated_at":"text"}"#)
+        let _ = api.update("contact_id_or_email_1", UpdateContact {})?
+        assert_sent(.Patch, "/v1/contacts/contact_id_or_email_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("contact_id_or_email_1")?
+        assert_sent(.Delete, "/v1/contacts/contact_id_or_email_1", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"id":"text","event":"text","properties":{"key":{"plan":"pro"}},"source":"text","occurred_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list_events("contact_id_or_email_1")?
+        assert_sent(.Get, "/v1/contacts/contact_id_or_email_1/events", .None)
+
+        reply_ok(r#"{"status":"queued"}"#)
+        let _ = api.erase(EraseContact { email: "text" })?
+        assert_sent(.Post, "/v1/contacts/erase", .Some("key_1"))
+    }
+}
+
+test "domains methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").domains().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","name":"text","status":"not_started","pending_record_kinds":["dkim"],"region":"text","is_default":true,"open_tracking":true,"click_tracking":true,"sent_last_30_days":1,"receiving_enabled":true,"receiving_host":"text","receiving_mx":"text","receiving_status":"not_started","verified_at":"text","created_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/domains", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","mail_from_domain":"text","status":"not_started","records":[{"kind":"dkim","type":"text","name":"text","value":"text","priority":1,"status":"not_started"}],"region":"text","tls_policy":"text","receiving_enabled":true,"receiving_target":"text","receiving_status":"not_started","receiving_found_mx":"text","receiving_checked_at":"text","receiving_verified_at":"text","open_tracking":true,"click_tracking":true,"tracking_domain":"text","tracking_status":"not_started","tracking_records":[{"kind":"dkim","type":"text","name":"text","value":"text","priority":1,"status":"not_started"}],"tracking_verified_at":"text","mailing_address":"text","verified_at":"text","created_at":"text","updated_at":"text","sent_last_30_days":1,"bounced_last_30_days":1,"is_default":true,"receiving":{"host":"text","mx":"text","shared_address":"text"}}"#)
+        let _ = api.create(CreateDomain { name: "text" })?
+        assert_sent(.Post, "/v1/domains", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","mail_from_domain":"text","status":"not_started","records":[{"kind":"dkim","type":"text","name":"text","value":"text","priority":1,"status":"not_started"}],"region":"text","tls_policy":"text","receiving_enabled":true,"receiving_target":"text","receiving_status":"not_started","receiving_found_mx":"text","receiving_checked_at":"text","receiving_verified_at":"text","open_tracking":true,"click_tracking":true,"tracking_domain":"text","tracking_status":"not_started","tracking_records":[{"kind":"dkim","type":"text","name":"text","value":"text","priority":1,"status":"not_started"}],"tracking_verified_at":"text","mailing_address":"text","verified_at":"text","created_at":"text","updated_at":"text","sent_last_30_days":1,"bounced_last_30_days":1,"is_default":true,"receiving":{"host":"text","mx":"text","shared_address":"text"}}"#)
+        let _ = api.get("domain_id_1")?
+        assert_sent(.Get, "/v1/domains/domain_id_1", .None)
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("domain_id_1")?
+        assert_sent(.Delete, "/v1/domains/domain_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","mail_from_domain":"text","status":"not_started","records":[{"kind":"dkim","type":"text","name":"text","value":"text","priority":1,"status":"not_started"}],"region":"text","tls_policy":"text","receiving_enabled":true,"receiving_target":"text","receiving_status":"not_started","receiving_found_mx":"text","receiving_checked_at":"text","receiving_verified_at":"text","open_tracking":true,"click_tracking":true,"tracking_domain":"text","tracking_status":"not_started","tracking_records":[{"kind":"dkim","type":"text","name":"text","value":"text","priority":1,"status":"not_started"}],"tracking_verified_at":"text","mailing_address":"text","verified_at":"text","created_at":"text","updated_at":"text","sent_last_30_days":1,"bounced_last_30_days":1,"is_default":true,"receiving":{"host":"text","mx":"text","shared_address":"text"}}"#)
+        let _ = api.verify("domain_id_1")?
+        assert_sent(.Post, "/v1/domains/domain_id_1/verify", .Some("key_1"))
+    }
+}
+
+test "emails methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").emails().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"id":"text"}"#)
+        let _ = api.send(SendEmail { to: ["text"] })?
+        assert_sent(.Post, "/v1/emails", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"id":"text"}]}"#)
+        let _ = api.batch([BatchEmail { to: ["text"] }])?
+        assert_sent(.Post, "/v1/emails/batch", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"id":"text","from":"text","to":["text"],"cc":["text"],"bcc":["text"],"subject":"text","tags":[{"name":"text","value":"text"}],"status":"scheduled","source":"api","scheduled_at":"text","sent_at":"text","created_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/emails", .None)
+
+        reply_ok(r#"{"id":"text","from":"text","to":["text"],"cc":["text"],"bcc":["text"],"subject":"text","tags":[{"name":"text","value":"text"}],"status":"scheduled","source":"api","scheduled_at":"text","sent_at":"text","created_at":"text"}"#)
+        let _ = api.get("email_id_1")?
+        assert_sent(.Get, "/v1/emails/email_id_1", .None)
+
+        reply_ok(r#"{"id":"text","scheduled_at":"text"}"#)
+        let _ = api.update("email_id_1", UpdateEmail { scheduled_at: "text" })?
+        assert_sent(.Patch, "/v1/emails/email_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","status":"scheduled"}"#)
+        let _ = api.cancel("email_id_1")?
+        assert_sent(.Post, "/v1/emails/email_id_1/cancel", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"event_id":"text","type":"text","recipient":"text","occurred_at":"text","user_agent":"text","ip_address":"text","client":"text","browser":"text","os":"text","device_type":"text","device":"text","country_code":"text","country":"text","region":"text","city":"text","latitude":1.5,"longitude":1.5,"link":"text","bounce_type":"text","bounce_sub":"text","smtp_response":"text","remote_mta_ip":"text","processing_time_ms":1,"diagnostic_code":"text","error_message":"text"}]}"#)
+        let _ = api.list_events("email_id_1")?
+        assert_sent(.Get, "/v1/emails/email_id_1/events", .None)
+
+        reply_ok(r#"{"data":[{"id":"text","filename":"text","content_type":"text","size":1,"content_id":"text","content_disposition":"text","deleted_at":"text","download_url":"text","expires_at":"text"}]}"#)
+        let _ = api.list_attachments("email_id_1")?
+        assert_sent(.Get, "/v1/emails/email_id_1/attachments", .None)
+
+        reply_ok(r#"{"id":"text","filename":"text","content_type":"text","size":1,"content_id":"text","content_disposition":"text","deleted_at":"text","download_url":"text","expires_at":"text"}"#)
+        let _ = api.get_attachment("email_id_1", "attachment_id_1")?
+        assert_sent(.Get, "/v1/emails/email_id_1/attachments/attachment_id_1", .None)
+    }
+}
+
+test "events methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").events().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"contact_id":"text"}"#)
+        let _ = api.send(Event { event: "text" })?
+        assert_sent(.Post, "/v1/events", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"contact_id":"text"}]}"#)
+        let _ = api.batch([Event { event: "text" }])?
+        assert_sent(.Post, "/v1/events/batch", .Some("key_1"))
+    }
+}
+
+test "exports methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").exports().with_idempotency_key("key_1")
+
+        reply_ok(r#"[{"id":"text","kind":"text","status":"text","file_name":"text","row_count":1,"error":"text","created_at":"text","completed_at":"text","download_url":"text"}]"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/exports", .None)
+
+        reply_ok(r#"{"id":"text","kind":"text","status":"text","file_name":"text","row_count":1,"error":"text","created_at":"text","completed_at":"text","download_url":"text"}"#)
+        let _ = api.create(CreateExport.Contacts(ContactExportFilters {}))?
+        assert_sent(.Post, "/v1/exports", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","kind":"text","status":"text","file_name":"text","row_count":1,"error":"text","created_at":"text","completed_at":"text","download_url":"text"}"#)
+        let _ = api.get("export_id_1")?
+        assert_sent(.Get, "/v1/exports/export_id_1", .None)
+    }
+}
+
+test "images methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").images().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","file_name":"text","url":"text","content_type":"text","size_bytes":1,"width":1,"height":1,"creator_name":"text","created_at":"text"}],"prev_cursor":"text","next_cursor":"text","total":1}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/images", .None)
+
+        reply_ok(r#"{"upload_url":"text","key":"text"}"#)
+        let _ = api.create_upload_url(CreateUploadUrl { content_type: ImageContentType.Png, size: 1 })?
+        assert_sent(.Post, "/v1/images/presign", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","file_name":"text","url":"text","content_type":"text","size_bytes":1,"width":1,"height":1,"creator_name":"text","created_at":"text"}"#)
+        let _ = api.add(AddImage { key: "text" })?
+        assert_sent(.Post, "/v1/images", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","file_name":"text","url":"text","content_type":"text","size_bytes":1,"width":1,"height":1,"creator_name":"text","created_at":"text"}"#)
+        let _ = api.get("image_id_1")?
+        assert_sent(.Get, "/v1/images/image_id_1", .None)
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("image_id_1")?
+        assert_sent(.Delete, "/v1/images/image_id_1", .Some("key_1"))
+    }
+}
+
+test "inboxes methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").inboxes().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","name":"text","local_part":"text","domain_id":"text","address":"text","host":"text","destination":"webhook","webhook_endpoint":{"id":"text","name":"text","url":"text"},"forward_to":"text","forward_status":"awaiting_approval","forward_approver":{"id":"text","name":"text"},"status":"receiving","paused_at":"text","paused_by":{"id":"text","name":"text"},"stats":{"received":1,"failed":1,"held":1,"last_message_at":"text","received_last_day":1,"delivered_last_day":1,"spam_last_day":1,"avg_delivery_ms":1},"created_at":"text","updated_at":"text"}],"prev_cursor":"text","next_cursor":"text","total":1}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/inboxes", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","local_part":"text","domain_id":"text","address":"text","host":"text","destination":"webhook","webhook_endpoint":{"id":"text","name":"text","url":"text"},"forward_to":"text","forward_status":"awaiting_approval","forward_approver":{"id":"text","name":"text"},"status":"receiving","paused_at":"text","paused_by":{"id":"text","name":"text"},"stats":{"received":1,"failed":1,"held":1,"last_message_at":"text","received_last_day":1,"delivered_last_day":1,"spam_last_day":1,"avg_delivery_ms":1},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.create(CreateInbox { name: "text", local_part: "text", destination: InboxDestination.Webhook })?
+        assert_sent(.Post, "/v1/inboxes", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","local_part":"text","domain_id":"text","address":"text","host":"text","destination":"webhook","webhook_endpoint":{"id":"text","name":"text","url":"text"},"forward_to":"text","forward_status":"awaiting_approval","forward_approver":{"id":"text","name":"text"},"status":"receiving","paused_at":"text","paused_by":{"id":"text","name":"text"},"stats":{"received":1,"failed":1,"held":1,"last_message_at":"text","received_last_day":1,"delivered_last_day":1,"spam_last_day":1,"avg_delivery_ms":1},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.get("inbox_id_1")?
+        assert_sent(.Get, "/v1/inboxes/inbox_id_1", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","local_part":"text","domain_id":"text","address":"text","host":"text","destination":"webhook","webhook_endpoint":{"id":"text","name":"text","url":"text"},"forward_to":"text","forward_status":"awaiting_approval","forward_approver":{"id":"text","name":"text"},"status":"receiving","paused_at":"text","paused_by":{"id":"text","name":"text"},"stats":{"received":1,"failed":1,"held":1,"last_message_at":"text","received_last_day":1,"delivered_last_day":1,"spam_last_day":1,"avg_delivery_ms":1},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.update("inbox_id_1", UpdateInbox {})?
+        assert_sent(.Patch, "/v1/inboxes/inbox_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("inbox_id_1")?
+        assert_sent(.Delete, "/v1/inboxes/inbox_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.send_test("inbox_id_1")?
+        assert_sent(.Post, "/v1/inboxes/inbox_id_1/test", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","local_part":"text","domain_id":"text","address":"text","host":"text","destination":"webhook","webhook_endpoint":{"id":"text","name":"text","url":"text"},"forward_to":"text","forward_status":"awaiting_approval","forward_approver":{"id":"text","name":"text"},"status":"receiving","paused_at":"text","paused_by":{"id":"text","name":"text"},"stats":{"received":1,"failed":1,"held":1,"last_message_at":"text","received_last_day":1,"delivered_last_day":1,"spam_last_day":1,"avg_delivery_ms":1},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.resend_forwarding_link("inbox_id_1")?
+        assert_sent(.Post, "/v1/inboxes/inbox_id_1/forwarding/resend", .Some("key_1"))
+
+        reply_ok(r#"{"from":"text","to":"text","tz":"text","stats":[{"received":1,"delivered":1,"webhook":1,"api":1,"forwarded":1,"spam":1,"virus":1,"auth_failed":1,"failed":1,"rejected":1,"active_inboxes":1,"day":"text"}],"total":{"received":1,"delivered":1,"webhook":1,"api":1,"forwarded":1,"spam":1,"virus":1,"auth_failed":1,"failed":1,"rejected":1,"active_inboxes":1},"previous":{"from":"text","to":"text","stats":[{"received":1,"delivered":1,"webhook":1,"api":1,"forwarded":1,"spam":1,"virus":1,"auth_failed":1,"failed":1,"rejected":1,"active_inboxes":1,"day":"text"}],"total":{"received":1,"delivered":1,"webhook":1,"api":1,"forwarded":1,"spam":1,"virus":1,"auth_failed":1,"failed":1,"rejected":1,"active_inboxes":1}},"refreshed_at":"text"}"#)
+        let _ = api.stats(GetInboundStats { from: "text", to: "text" })?
+        assert_sent(.Get, "/v1/inbound/stats?from=text&to=text", .None)
+    }
+}
+
+test "logs methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").logs()
+
+        reply_ok(r#"{"next_cursor":"text","prev_cursor":"text","data":[{"request_id":"text","method":"text","path":"text","status":1,"summary":"text","api_key_id":"text","occurred_at":"text","duration_ms":1,"error_name":"text","error_message":"text","api_key_name":"text","caller_kind":"key"}]}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/logs", .None)
+
+        reply_ok(r#"{"request_id":"text","method":"text","path":"text","status":1,"summary":"text","api_key_id":"text","occurred_at":"text","duration_ms":1,"resource_id":"text","request_body":"text","response_body":"text","response_size":1,"ip_address":"text","api_key_name":"text","caller_kind":"key"}"#)
+        let _ = api.get("request_id_1")?
+        assert_sent(.Get, "/v1/logs/request_id_1", .None)
+    }
+}
+
+test "messages methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").messages().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","inbox_id":"text","inbox_name":"text","recipient":"text","from":{"email":"text","name":"text"},"subject":"text","preview":"text","status":"stored","status_reason":"spam","tags":["text"],"thread_id":"text","attachment_count":1,"size":1,"received_at":"text"}],"prev_cursor":"text","next_cursor":"text","total":1}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/messages", .None)
+
+        reply_ok(r#"{"id":"text","inbox_id":"text","inbox_name":"text","recipient":"text","from":{"email":"text","name":"text"},"subject":"text","preview":"text","status":"stored","status_reason":"spam","tags":["text"],"thread_id":"text","attachment_count":1,"size":1,"received_at":"text","to":["text"],"cc":["text"],"reply_to":["text"],"message_id":"text","in_reply_to":"text","references":["text"],"text":"text","html":"text","reply_text":"text","headers":[{"name":"text","value":"text"}],"authentication":{"spf":"pass","dkim":"pass","dmarc":"pass"},"spam":"pass","virus":"pass","attachments":[{"id":"text","filename":"text","content_type":"text","size":1,"content_id":"text","disposition":"text","blocked":true}],"deliveries":[{"endpoint_id":"text","endpoint_name":"text","url":"text","status":"succeeded","response_status":1,"duration_ms":1,"attempts":1,"next_attempt_at":"text","last_attempt_at":"text"}],"forward":{"email_id":"text","to":"text","sent_at":"text"},"previous_id":"text","next_id":"text"}"#)
+        let _ = api.get("message_id_1")?
+        assert_sent(.Get, "/v1/messages/message_id_1", .None)
+
+        reply_ok(r#"{"id":"text","inbox_id":"text","inbox_name":"text","recipient":"text","from":{"email":"text","name":"text"},"subject":"text","preview":"text","status":"stored","status_reason":"spam","tags":["text"],"thread_id":"text","attachment_count":1,"size":1,"received_at":"text","to":["text"],"cc":["text"],"reply_to":["text"],"message_id":"text","in_reply_to":"text","references":["text"],"text":"text","html":"text","reply_text":"text","headers":[{"name":"text","value":"text"}],"authentication":{"spf":"pass","dkim":"pass","dmarc":"pass"},"spam":"pass","virus":"pass","attachments":[{"id":"text","filename":"text","content_type":"text","size":1,"content_id":"text","disposition":"text","blocked":true}],"deliveries":[{"endpoint_id":"text","endpoint_name":"text","url":"text","status":"succeeded","response_status":1,"duration_ms":1,"attempts":1,"next_attempt_at":"text","last_attempt_at":"text"}],"forward":{"email_id":"text","to":"text","sent_at":"text"},"previous_id":"text","next_id":"text"}"#)
+        let _ = api.update("message_id_1", UpdateMessage {})?
+        assert_sent(.Patch, "/v1/messages/message_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","inbox_id":"text","inbox_name":"text","recipient":"text","from":{"email":"text","name":"text"},"subject":"text","preview":"text","status":"stored","status_reason":"spam","tags":["text"],"thread_id":"text","attachment_count":1,"size":1,"received_at":"text","to":["text"],"cc":["text"],"reply_to":["text"],"message_id":"text","in_reply_to":"text","references":["text"],"text":"text","html":"text","reply_text":"text","headers":[{"name":"text","value":"text"}],"authentication":{"spf":"pass","dkim":"pass","dmarc":"pass"},"spam":"pass","virus":"pass","attachments":[{"id":"text","filename":"text","content_type":"text","size":1,"content_id":"text","disposition":"text","blocked":true}],"deliveries":[{"endpoint_id":"text","endpoint_name":"text","url":"text","status":"succeeded","response_status":1,"duration_ms":1,"attempts":1,"next_attempt_at":"text","last_attempt_at":"text"}],"forward":{"email_id":"text","to":"text","sent_at":"text"},"previous_id":"text","next_id":"text"}"#)
+        let _ = api.release("message_id_1")?
+        assert_sent(.Post, "/v1/messages/message_id_1/release", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","inbox_id":"text","inbox_name":"text","recipient":"text","from":{"email":"text","name":"text"},"subject":"text","preview":"text","status":"stored","status_reason":"spam","tags":["text"],"thread_id":"text","attachment_count":1,"size":1,"received_at":"text","to":["text"],"cc":["text"],"reply_to":["text"],"message_id":"text","in_reply_to":"text","references":["text"],"text":"text","html":"text","reply_text":"text","headers":[{"name":"text","value":"text"}],"authentication":{"spf":"pass","dkim":"pass","dmarc":"pass"},"spam":"pass","virus":"pass","attachments":[{"id":"text","filename":"text","content_type":"text","size":1,"content_id":"text","disposition":"text","blocked":true}],"deliveries":[{"endpoint_id":"text","endpoint_name":"text","url":"text","status":"succeeded","response_status":1,"duration_ms":1,"attempts":1,"next_attempt_at":"text","last_attempt_at":"text"}],"forward":{"email_id":"text","to":"text","sent_at":"text"},"previous_id":"text","next_id":"text"}"#)
+        let _ = api.retry("message_id_1")?
+        assert_sent(.Post, "/v1/messages/message_id_1/retry", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text"}"#)
+        let _ = api.reply("message_id_1", ReplyMessage { from: "text" })?
+        assert_sent(.Post, "/v1/messages/message_id_1/reply", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"kind":"message_written","at":"text","message_id":"text","email_id":"text","name":"text","address":"text","recipient":"text","text":"text","attachments":["text"],"status":"text","source":"text"}]}"#)
+        let _ = api.timeline("message_id_1")?
+        assert_sent(.Get, "/v1/messages/message_id_1/timeline", .None)
+
+        reply_ok(r#"{"data":["text"]}"#)
+        let _ = api.tags()?
+        assert_sent(.Get, "/v1/messages/tags", .None)
+
+        reply_ok(r#"{"data":[{"id":"text","body":"text","author":{"id":"text","name":"text","email":"text"},"api_key":{"id":"text","name":"text"},"created_at":"text","updated_at":"text"}],"prev_cursor":"text","next_cursor":"text","total":1}"#)
+        let _ = api.list_notes("message_id_1")?
+        assert_sent(.Get, "/v1/messages/message_id_1/notes", .None)
+
+        reply_ok(r#"{"id":"text","body":"text","author":{"id":"text","name":"text","email":"text"},"api_key":{"id":"text","name":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.create_note("message_id_1", InboundNoteInput { body: "text" })?
+        assert_sent(.Post, "/v1/messages/message_id_1/notes", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","body":"text","author":{"id":"text","name":"text","email":"text"},"api_key":{"id":"text","name":"text"},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.update_note("message_id_1", "note_id_1", InboundNoteInput { body: "text" })?
+        assert_sent(.Patch, "/v1/messages/message_id_1/notes/note_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete_note("message_id_1", "note_id_1")?
+        assert_sent(.Delete, "/v1/messages/message_id_1/notes/note_id_1", .Some("key_1"))
+    }
+}
+
+test "segments methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").segments().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","name":"text","alias":"text","description":"text","type":"static","contact_count":1,"counted_at":"text","created_at":"text","updated_at":"text"}],"prev_cursor":"text","next_cursor":"text","total":1}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/segments", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","alias":"text","description":"text","type":"static","conditions":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme"}]},"contact_count":1,"counted_at":"text","created_at":"text","updated_at":"text"}"#)
+        let _ = api.create(CreateSegment { name: "text", kind: SegmentType.Static })?
+        assert_sent(.Post, "/v1/segments", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","alias":"text","description":"text","type":"static","conditions":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme"}]},"contact_count":1,"counted_at":"text","created_at":"text","updated_at":"text"}"#)
+        let _ = api.get("segment_id_1")?
+        assert_sent(.Get, "/v1/segments/segment_id_1", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","alias":"text","description":"text","type":"static","conditions":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme"}]},"contact_count":1,"counted_at":"text","created_at":"text","updated_at":"text"}"#)
+        let _ = api.update("segment_id_1", UpdateSegment {})?
+        assert_sent(.Patch, "/v1/segments/segment_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("segment_id_1")?
+        assert_sent(.Delete, "/v1/segments/segment_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"id":"text","email":"text","first_name":"text","last_name":"text","status":"subscribed","joined_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list_members("segment_id_1")?
+        assert_sent(.Get, "/v1/segments/segment_id_1/members", .None)
+
+        reply_ok(r#"{"added":1}"#)
+        let _ = api.add_members("segment_id_1", SegmentMembers { contact_ids: ["text"] })?
+        assert_sent(.Post, "/v1/segments/segment_id_1/members", .Some("key_1"))
+
+        reply_ok(r#"{"removed":1}"#)
+        let _ = api.remove_members("segment_id_1", SegmentMembers { contact_ids: ["text"] })?
+        assert_sent(.Delete, "/v1/segments/segment_id_1/members", .Some("key_1"))
+    }
+}
+
+test "stats methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").stats()
+
+        reply_ok(r#"{"from":"text","to":"text","tz":"text","stats":[{"sent":1,"delivered":1,"opened":1,"clicked":1,"bounced":1,"soft_bounced":1,"complained":1,"unsubscribed":1,"day":"text"}],"total":{"sent":1,"delivered":1,"opened":1,"clicked":1,"bounced":1,"soft_bounced":1,"complained":1,"unsubscribed":1},"previous":{"from":"text","to":"text","stats":[{"sent":1,"delivered":1,"opened":1,"clicked":1,"bounced":1,"soft_bounced":1,"complained":1,"unsubscribed":1,"day":"text"}],"total":{"sent":1,"delivered":1,"opened":1,"clicked":1,"bounced":1,"soft_bounced":1,"complained":1,"unsubscribed":1}},"domains":[{"domain_id":"text","sent":1}],"links":[{"url":"text","clicks":1}],"sources":{"key":1},"refreshed_at":"text"}"#)
+        let _ = api.get(GetStats { from: "text", to: "text" })?
+        assert_sent(.Get, "/v1/stats?from=text&to=text", .None)
+    }
+}
+
+test "suppressions methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").suppressions().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","email":"text","reason":"bounce","scope":"all","expires_at":"text","details":"text","source":"user","creator_name":"text","source_email_id":"text","created_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/suppressions", .None)
+
+        reply_ok(r#"{"added":1,"skipped":1}"#)
+        let _ = api.create(CreateSuppressions { emails: ["text"] })?
+        assert_sent(.Post, "/v1/suppressions", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("suppression_id_1")?
+        assert_sent(.Delete, "/v1/suppressions/suppression_id_1", .Some("key_1"))
+    }
+}
+
+test "templates methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").templates().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","name":"text","alias":"text","from":"text","subject":"text","preheader":"text","stats":{"sent":1,"opened":1,"clicked":1},"used_in":{"count":1,"first":{"id":"text","name":"text"}},"created_at":"text","updated_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/templates", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","alias":"text","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","published_version_id":"text","has_unpublished_changes":true,"created_at":"text","updated_at":"text","etag":"text"}"#)
+        let _ = api.create(CreateTemplate { name: "text" })?
+        assert_sent(.Post, "/v1/templates", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","alias":"text","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","published_version_id":"text","has_unpublished_changes":true,"created_at":"text","updated_at":"text","etag":"text"}"#)
+        let _ = api.get("template_id_1")?
+        assert_sent(.Get, "/v1/templates/template_id_1", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","alias":"text","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","published_version_id":"text","has_unpublished_changes":true,"created_at":"text","updated_at":"text","etag":"text"}"#)
+        let _ = api.update("template_id_1", UpdateTemplate {})?
+        assert_sent(.Patch, "/v1/templates/template_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("template_id_1")?
+        assert_sent(.Delete, "/v1/templates/template_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","alias":"text","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","published_version_id":"text","has_unpublished_changes":true,"created_at":"text","updated_at":"text","etag":"text"}"#)
+        let _ = api.publish("template_id_1")?
+        assert_sent(.Post, "/v1/templates/template_id_1/publish", .Some("key_1"))
+
+        reply_ok(r#"{"data":[{"id":"text","reason":"checkpoint","name":"text","editors":[{"kind":"user","id":"text","name":"text"}],"created_at":"text"}],"total":1,"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list_versions("template_id_1")?
+        assert_sent(.Get, "/v1/templates/template_id_1/versions", .None)
+
+        reply_ok(r#"{"id":"text","reason":"checkpoint","name":"text","editors":[{"kind":"user","id":"text","name":"text"}],"created_at":"text"}"#)
+        let _ = api.create_version("template_id_1", CreateVersion { name: "text" })?
+        assert_sent(.Post, "/v1/templates/template_id_1/versions", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","reason":"checkpoint","name":"text","editors":[{"kind":"user","id":"text","name":"text"}],"created_at":"text","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","content":{"plan":"pro"}}"#)
+        let _ = api.get_version("template_id_1", "version_id_1")?
+        assert_sent(.Get, "/v1/templates/template_id_1/versions/version_id_1", .None)
+
+        reply_ok(r#"{"id":"text","reason":"checkpoint","name":"text","editors":[{"kind":"user","id":"text","name":"text"}],"created_at":"text"}"#)
+        let _ = api.update_version("template_id_1", "version_id_1", UpdateVersion { name: .None })?
+        assert_sent(.Patch, "/v1/templates/template_id_1/versions/version_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","name":"text","alias":"text","from":"text","reply_to":"text","subject":"text","preheader":"text","editor":"visual","html":"text","text":"text","text_mode":"generated","published_version_id":"text","has_unpublished_changes":true,"created_at":"text","updated_at":"text","etag":"text"}"#)
+        let _ = api.restore_version("template_id_1", "version_id_1")?
+        assert_sent(.Post, "/v1/templates/template_id_1/versions/version_id_1/restore", .Some("key_1"))
+    }
+}
+
+test "threads methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").threads()
+
+        reply_ok(r#"{"data":[{"id":"text","inbox_id":"text","subject":"text","message_count":1,"last_message_at":"text","created_at":"text"}],"prev_cursor":"text","next_cursor":"text","total":1}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/threads", .None)
+
+        reply_ok(r#"{"id":"text","inbox_id":"text","subject":"text","message_count":1,"last_message_at":"text","created_at":"text","messages":[{"kind":"received","id":"text","from":{"email":"text","name":"text"},"to":["text"],"subject":"text","text":"text","status":"text","at":"text"}]}"#)
+        let _ = api.get("thread_id_1")?
+        assert_sent(.Get, "/v1/threads/thread_id_1", .None)
+    }
+}
+
+test "topics methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").topics().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","brand_id":"text","name":"text","alias":"text","description":"text","default_subscribed":true,"visibility":"public","double_opt_in":true,"form_enabled":true,"sender_name":"text","sender_email":"text","redirect_url":"text","is_default":true,"counts":{"subscribed":1,"pending":1,"unsubscribed":1},"created_at":"text","updated_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/topics", .None)
+
+        reply_ok(r#"{"id":"text","brand_id":"text","name":"text","alias":"text","description":"text","default_subscribed":true,"visibility":"public","double_opt_in":true,"form_enabled":true,"sender_name":"text","sender_email":"text","redirect_url":"text","is_default":true,"counts":{"subscribed":1,"pending":1,"unsubscribed":1},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.create(CreateTopic { name: "text" })?
+        assert_sent(.Post, "/v1/topics", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","brand_id":"text","name":"text","alias":"text","description":"text","default_subscribed":true,"visibility":"public","double_opt_in":true,"form_enabled":true,"sender_name":"text","sender_email":"text","redirect_url":"text","is_default":true,"counts":{"subscribed":1,"pending":1,"unsubscribed":1},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.get("topic_id_1")?
+        assert_sent(.Get, "/v1/topics/topic_id_1", .None)
+
+        reply_ok(r#"{"id":"text","brand_id":"text","name":"text","alias":"text","description":"text","default_subscribed":true,"visibility":"public","double_opt_in":true,"form_enabled":true,"sender_name":"text","sender_email":"text","redirect_url":"text","is_default":true,"counts":{"subscribed":1,"pending":1,"unsubscribed":1},"created_at":"text","updated_at":"text"}"#)
+        let _ = api.update("topic_id_1", UpdateTopic {})?
+        assert_sent(.Patch, "/v1/topics/topic_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("topic_id_1")?
+        assert_sent(.Delete, "/v1/topics/topic_id_1", .Some("key_1"))
+    }
+}
+
+test "webhook deliveries methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").webhook_deliveries().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"next_cursor":"text","prev_cursor":"text","data":[{"delivery_id":"text","event_id":"text","event_type":"text","endpoint_id":"text","email_id":"text","status":1,"attempt":1,"duration_ms":1,"created_at":"text","last_attempt_at":"text","next_attempt_at":"text","endpoint_name":"text"}]}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/webhook-deliveries", .None)
+
+        reply_ok(r#"{"delivery_id":"text","event_id":"text","event_type":"text","email_id":"text","endpoint_id":"text","endpoint_name":"text","endpoint_url":"text","payload":"text","created_at":"text","next_attempt_at":"text","headers":{"Content-Type":"text","User-Agent":"text","webhook-id":"text","webhook-timestamp":"text","webhook-signature":"text"},"attempts":[{"attempt":1,"status":1,"duration_ms":1,"error":"text","response_body":"text","attempted_at":"text"}]}"#)
+        let _ = api.get("delivery_id_1")?
+        assert_sent(.Get, "/v1/webhook-deliveries/delivery_id_1", .None)
+
+        reply_ok(r#"{"delivery_id":"text"}"#)
+        let _ = api.replay("delivery_id_1")?
+        assert_sent(.Post, "/v1/webhook-deliveries/delivery_id_1/replay", .Some("key_1"))
+    }
+}
+
+test "webhooks methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").webhooks().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","name":"text","url":"text","events":["email.sent"],"status":"enabled","disabled_reason":"text","created_at":"text","updated_at":"text","success_rate":1.5,"last_delivery_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/webhooks", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","url":"text","events":["email.sent"],"status":"enabled","disabled_reason":"text","created_at":"text","updated_at":"text","secret":"text"}"#)
+        let _ = api.create(CreateWebhookEndpoint { name: "text", url: "text", events: [WebhookEventType.EmailSent] })?
+        assert_sent(.Post, "/v1/webhooks", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","url":"text","events":["email.sent"],"status":"enabled","disabled_reason":"text","created_at":"text","updated_at":"text","deliveries_24h":1,"success_rate":1.5,"avg_duration_ms":1,"retrying":1,"recent_deliveries":[{"delivery_id":"text","event_id":"text","event_type":"text","endpoint_id":"text","email_id":"text","status":1,"attempt":1,"duration_ms":1,"created_at":"text","last_attempt_at":"text","next_attempt_at":"text"}]}"#)
+        let _ = api.get("endpoint_id_1")?
+        assert_sent(.Get, "/v1/webhooks/endpoint_id_1", .None)
+
+        reply_ok(r#"{"id":"text","name":"text","url":"text","events":["email.sent"],"status":"enabled","disabled_reason":"text","created_at":"text","updated_at":"text"}"#)
+        let _ = api.update("endpoint_id_1", UpdateWebhookEndpoint {})?
+        assert_sent(.Patch, "/v1/webhooks/endpoint_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("endpoint_id_1")?
+        assert_sent(.Delete, "/v1/webhooks/endpoint_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"secret":"text"}"#)
+        let _ = api.get_secret("endpoint_id_1")?
+        assert_sent(.Get, "/v1/webhooks/endpoint_id_1/secret", .None)
+
+        reply_ok(r#"{"secret":"text"}"#)
+        let _ = api.rotate_secret("endpoint_id_1")?
+        assert_sent(.Post, "/v1/webhooks/endpoint_id_1/secret", .None)
+
+        reply_ok(r#"{"delivery_id":"text"}"#)
+        let _ = api.send_test("endpoint_id_1")?
+        assert_sent(.Post, "/v1/webhooks/endpoint_id_1/test", .Some("key_1"))
+    }
+}

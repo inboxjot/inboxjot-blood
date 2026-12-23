@@ -1,0 +1,56 @@
+namespace inboxjot
+
+/// Contact events, such as `signed_up`. Get it with `Client.events`.
+pub struct Events {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// Contact events, such as `signed_up`.
+pub fn Client.events(client: Client) -> Events {
+    Events { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Events.with_idempotency_key(move api: Events, key: str) -> Events {
+    Events { key: .Some(key.clone()), ..api }
+}
+
+pub fn Events.send(api: Events, event: Event) -> TrackedEvent
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(event)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "events"], call)?
+}
+
+pub fn Events.batch(api: Events, events: Vec<Event>) -> TrackedBatch
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(events)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "events", "batch"], call)?
+}
+
+@derive(std.Json, std.Eq)
+pub struct Event {
+    @std.Json(omit_empty: true)
+    pub id: Option<str> = .None,
+    pub event: str,
+    @std.Json(omit_empty: true)
+    pub email: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub user_id: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub occurred_at: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub properties: Map<str, std.json.Value> = Map.new(),
+}
+
+@derive(std.Json, std.Eq)
+pub struct TrackedEvent {
+    pub contact_id: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TrackedBatch {
+    pub data: Vec<TrackedEvent>,
+}

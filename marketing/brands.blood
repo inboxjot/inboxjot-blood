@@ -1,0 +1,75 @@
+namespace inboxjot
+
+/// The brands that contacts subscribe to. Get it with `Client.brands`.
+pub struct Brands {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// The brands that contacts subscribe to.
+pub fn Client.brands(client: Client) -> Brands {
+    Brands { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Brands.with_idempotency_key(move api: Brands, key: str) -> Brands {
+    Brands { key: .Some(key.clone()), ..api }
+}
+
+pub fn Brands.list(api: Brands, params: PageParams = PageParams {}) -> BrandPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "brands"], Call { query: encode_query(params) })?
+}
+
+pub fn Brands.create(api: Brands, brand: BrandInput) -> Brand
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(brand)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "brands"], call)?
+}
+
+pub fn Brands.get(api: Brands, brand_id: str) -> Brand
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "brands", brand_id.clone()])?
+}
+
+pub fn Brands.update(api: Brands, brand_id: str, brand: BrandInput) -> Brand
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(brand)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "brands", brand_id.clone()], call)?
+}
+
+pub fn Brands.delete(api: Brands, brand_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "brands", brand_id.clone()], call)?
+}
+
+@derive(std.Json, std.Eq)
+pub struct BrandInput {
+    pub name: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Brand {
+    pub id: str,
+    pub name: str,
+    pub slug: str,
+    pub logo_url: Option<str>,
+    pub is_default: bool,
+    pub default_topic_id: Option<str>,
+    pub topic_count: i64,
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct BrandPage {
+    pub data: Vec<Brand>,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}

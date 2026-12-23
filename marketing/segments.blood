@@ -1,0 +1,475 @@
+namespace inboxjot
+
+/// Static and dynamic groups of contacts. Get it with `Client.segments`.
+pub struct Segments {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// Static and dynamic groups of contacts.
+pub fn Client.segments(client: Client) -> Segments {
+    Segments { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Segments.with_idempotency_key(move api: Segments, key: str) -> Segments {
+    Segments { key: .Some(key.clone()), ..api }
+}
+
+pub fn Segments.list(api: Segments, params: ListSegments = ListSegments {}) -> SegmentPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "segments"], Call { query: encode_query(params) })?
+}
+
+pub fn Segments.create(api: Segments, segment: CreateSegment) -> Segment
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(segment)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "segments"], call)?
+}
+
+pub fn Segments.get(api: Segments, segment_id: str) -> Segment
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "segments", segment_id.clone()])?
+}
+
+pub fn Segments.update(api: Segments, segment_id: str, segment: UpdateSegment) -> Segment
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(segment)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "segments", segment_id.clone()], call)?
+}
+
+pub fn Segments.delete(api: Segments, segment_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "segments", segment_id.clone()], call)?
+}
+
+pub fn Segments.list_members(api: Segments, segment_id: str, params: ListSegmentMembers = ListSegmentMembers {}) -> SegmentMemberPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: encode_query(params) }
+    send_request(api.client, .Get, ["v1", "segments", segment_id.clone(), "members"], call)?
+}
+
+pub fn Segments.add_members(api: Segments, segment_id: str, members: SegmentMembers) -> AddedMembers
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(members)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "segments", segment_id.clone(), "members"], call)?
+}
+
+pub fn Segments.remove_members(api: Segments, segment_id: str, members: SegmentMembers) -> RemovedMembers
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(members)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "segments", segment_id.clone(), "members"], call)?
+}
+
+@derive(std.Json, std.Eq)
+pub struct SegmentMembers {
+    pub contact_ids: Vec<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct CreateSegment {
+    pub name: str,
+    @std.Json(rename: "type")
+    pub kind: SegmentType,
+
+    @std.Json(omit_empty: true)
+    pub alias: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub description: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub conditions: Option<SegmentConditions> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct UpdateSegment {
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub alias: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub description: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub conditions: Option<SegmentConditions> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SegmentConditions {
+    @std.Json(rename: "match")
+    pub matching: SegmentMatch,
+    pub rules: Vec<SegmentCondition>,
+}
+
+/// One entry of `SegmentConditions.rules`.
+@derive(std.Eq)
+pub enum SegmentCondition {
+    /// A group of rules, one level deep.
+    Group(SegmentConditions),
+    /// One rule.
+    Rule(SegmentRule),
+}
+
+impl std.Json for SegmentCondition {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Group(value) => std.Json.to_json(value, mut out, mut at),
+            .Rule(value) => std.Json.to_json(value, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> SegmentCondition fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> SegmentCondition fails { std.json.Bad } {
+        if has_field(bytes, at, "rules")? {
+            .Group(std.Json.from_json_at<SegmentConditions>(bytes, mut at, depth)?)
+        } else {
+            .Rule(std.Json.from_json_at<SegmentRule>(bytes, mut at, depth)?)
+        }
+    }
+    fn absent() -> SegmentCondition fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "SegmentCondition", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct SegmentRule {
+    pub field: str,
+    pub operator: SegmentOperator,
+    @std.Json(omit_empty: true)
+    pub value: Option<std.json.Value> = .None,
+    /// For an `event.<name>` rule: counts only events whose data matches.
+    @std.Json(omit_empty: true)
+    pub filter: Option<SegmentConditions> = .None,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum SegmentMatch {
+    All,
+    Any,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `all`.
+pub fn SegmentMatch.as_str(value: SegmentMatch) -> str {
+    match value {
+        .All => "all",
+        .Any => "any",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for SegmentMatch {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> SegmentMatch fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> SegmentMatch fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "all" => .All,
+            "any" => .Any,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> SegmentMatch fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "SegmentMatch", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum SegmentOperator {
+    Is,
+    IsNot,
+    Contains,
+    NotContains,
+    StartsWith,
+    EndsWith,
+    IsSet,
+    IsNotSet,
+    Equals,
+    NotEquals,
+    GreaterThan,
+    GreaterThanOrEqual,
+    LessThan,
+    LessThanOrEqual,
+    Between,
+    Within,
+    NotWithin,
+    Before,
+    After,
+    InNext,
+    MoreThanAgo,
+    Anniversary,
+    In,
+    NotIn,
+    AtLeast,
+    Never,
+    Happened,
+    NotHappened,
+    Opened,
+    NotOpened,
+    Clicked,
+    NotClicked,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `is`.
+pub fn SegmentOperator.as_str(value: SegmentOperator) -> str {
+    match value {
+        .Is => "is",
+        .IsNot => "is_not",
+        .Contains => "contains",
+        .NotContains => "not_contains",
+        .StartsWith => "starts_with",
+        .EndsWith => "ends_with",
+        .IsSet => "is_set",
+        .IsNotSet => "is_not_set",
+        .Equals => "equals",
+        .NotEquals => "not_equals",
+        .GreaterThan => "greater_than",
+        .GreaterThanOrEqual => "greater_than_or_equal",
+        .LessThan => "less_than",
+        .LessThanOrEqual => "less_than_or_equal",
+        .Between => "between",
+        .Within => "within",
+        .NotWithin => "not_within",
+        .Before => "before",
+        .After => "after",
+        .InNext => "in_next",
+        .MoreThanAgo => "more_than_ago",
+        .Anniversary => "anniversary",
+        .In => "in",
+        .NotIn => "not_in",
+        .AtLeast => "at_least",
+        .Never => "never",
+        .Happened => "happened",
+        .NotHappened => "not_happened",
+        .Opened => "opened",
+        .NotOpened => "not_opened",
+        .Clicked => "clicked",
+        .NotClicked => "not_clicked",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for SegmentOperator {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> SegmentOperator fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> SegmentOperator fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "is" => .Is,
+            "is_not" => .IsNot,
+            "contains" => .Contains,
+            "not_contains" => .NotContains,
+            "starts_with" => .StartsWith,
+            "ends_with" => .EndsWith,
+            "is_set" => .IsSet,
+            "is_not_set" => .IsNotSet,
+            "equals" => .Equals,
+            "not_equals" => .NotEquals,
+            "greater_than" => .GreaterThan,
+            "greater_than_or_equal" => .GreaterThanOrEqual,
+            "less_than" => .LessThan,
+            "less_than_or_equal" => .LessThanOrEqual,
+            "between" => .Between,
+            "within" => .Within,
+            "not_within" => .NotWithin,
+            "before" => .Before,
+            "after" => .After,
+            "in_next" => .InNext,
+            "more_than_ago" => .MoreThanAgo,
+            "anniversary" => .Anniversary,
+            "in" => .In,
+            "not_in" => .NotIn,
+            "at_least" => .AtLeast,
+            "never" => .Never,
+            "happened" => .Happened,
+            "not_happened" => .NotHappened,
+            "opened" => .Opened,
+            "not_opened" => .NotOpened,
+            "clicked" => .Clicked,
+            "not_clicked" => .NotClicked,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> SegmentOperator fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "SegmentOperator", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum SegmentType {
+    Static,
+    Dynamic,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `static`.
+pub fn SegmentType.as_str(value: SegmentType) -> str {
+    match value {
+        .Static => "static",
+        .Dynamic => "dynamic",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for SegmentType {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> SegmentType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> SegmentType fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "static" => .Static,
+            "dynamic" => .Dynamic,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> SegmentType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "SegmentType", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct ListSegments {
+    @std.Json(rename: "type", omit_empty: true)
+    pub kind: Option<SegmentType> = .None,
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub sort: Option<SegmentSort> = .None,
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum SegmentSort {
+    Created,
+    Name,
+    Contacts,
+}
+
+/// The API name of the value, such as `created`.
+pub fn SegmentSort.as_str(value: SegmentSort) -> str {
+    match value {
+        .Created => "created",
+        .Name => "name",
+        .Contacts => "contacts",
+    }
+}
+
+impl std.Json for SegmentSort {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> SegmentSort fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> SegmentSort fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "created" => .Created,
+            "name" => .Name,
+            "contacts" => .Contacts,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "SegmentSort", found: .Str },
+        }
+    }
+    fn absent() -> SegmentSort fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "SegmentSort", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct ListSegmentMembers {
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Segment {
+    pub id: str,
+    pub name: str,
+    pub alias: Option<str>,
+    pub description: Option<str>,
+    @std.Json(rename: "type")
+    pub kind: SegmentType,
+    pub conditions: Option<SegmentConditions>,
+    pub contact_count: Option<i32>,
+    pub counted_at: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SegmentListItem {
+    pub id: str,
+    pub name: str,
+    pub alias: Option<str>,
+    pub description: Option<str>,
+    @std.Json(rename: "type")
+    pub kind: SegmentType,
+    pub contact_count: Option<i32>,
+    pub counted_at: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SegmentPage {
+    pub data: Vec<SegmentListItem>,
+    pub total: u64,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SegmentMember {
+    pub id: str,
+    pub email: str,
+    pub first_name: Option<str>,
+    pub last_name: Option<str>,
+    pub status: ContactStatus,
+    pub joined_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SegmentMemberPage {
+    pub data: Vec<SegmentMember>,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct AddedMembers {
+    pub added: u64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct RemovedMembers {
+    pub removed: u64,
+}

@@ -1,0 +1,274 @@
+namespace inboxjot
+
+/// Sending domains and their DNS records. Get it with `Client.domains`.
+pub struct Domains {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// Sending domains and their DNS records.
+pub fn Client.domains(client: Client) -> Domains {
+    Domains { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Domains.with_idempotency_key(move api: Domains, key: str) -> Domains {
+    Domains { key: .Some(key.clone()), ..api }
+}
+
+pub fn Domains.list(api: Domains, params: PageParams = PageParams {}) -> DomainPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "domains"], Call { query: encode_query(params) })?
+}
+
+pub fn Domains.create(api: Domains, domain: CreateDomain) -> Domain
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(domain)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "domains"], call)?
+}
+
+pub fn Domains.get(api: Domains, domain_id: str) -> Domain
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "domains", domain_id.clone()])?
+}
+
+pub fn Domains.delete(api: Domains, domain_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "domains", domain_id.clone()], call)?
+}
+
+pub fn Domains.verify(api: Domains, domain_id: str) -> Domain
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "domains", domain_id.clone(), "verify"], call)?
+}
+
+@derive(std.Json, std.Eq)
+pub struct CreateDomain {
+    pub name: str,
+
+    @std.Json(rename: "region", omit_empty: true)
+    pub r#region: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub return_path: Option<str> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Domain {
+    pub id: str,
+    pub name: str,
+    pub mail_from_domain: str,
+    pub status: DomainStatus,
+    pub records: Vec<DomainRecord>,
+    @std.Json(rename: "region")
+    pub r#region: str,
+    pub tls_policy: str,
+
+    pub receiving_enabled: bool,
+    pub receiving_target: str,
+    pub receiving_status: DomainStatus,
+    pub receiving_found_mx: Option<str>,
+    pub receiving_checked_at: Option<str>,
+    pub receiving_verified_at: Option<str>,
+
+    pub open_tracking: bool,
+    pub click_tracking: bool,
+    pub tracking_domain: Option<str>,
+    pub tracking_status: TrackingStatus,
+    pub tracking_records: Vec<DomainRecord>,
+    pub tracking_verified_at: Option<str>,
+
+    pub mailing_address: Option<str>,
+    pub verified_at: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+
+    pub sent_last_30_days: i32,
+    pub bounced_last_30_days: i32,
+    pub is_default: bool,
+    pub receiving: DomainReceiving,
+}
+
+@derive(std.Json, std.Eq)
+pub struct DomainRecord {
+    pub kind: RecordKind,
+    @std.Json(rename: "type")
+    pub record_type: str,
+    pub name: str,
+    pub value: str,
+    pub priority: Option<i32>,
+    pub status: DomainStatus,
+}
+
+@derive(std.Json, std.Eq)
+pub struct DomainReceiving {
+    pub host: str,
+    pub mx: str,
+    pub shared_address: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct DomainListItem {
+    pub id: str,
+    pub name: str,
+    pub status: DomainStatus,
+    pub pending_record_kinds: Vec<RecordKind>,
+    @std.Json(rename: "region")
+    pub r#region: str,
+    pub is_default: bool,
+    pub open_tracking: bool,
+    pub click_tracking: bool,
+    pub sent_last_30_days: i32,
+    /// Whether the domain receives mail.
+    pub receiving_enabled: bool,
+    /// The host that receives mail, such as `inbound.acme.dev`. `.None` when receiving is off.
+    pub receiving_host: Option<str>,
+    /// The MX record value that receives mail. `.None` when receiving is off.
+    pub receiving_mx: Option<str>,
+    /// The status of the MX record for receiving.
+    pub receiving_status: DomainStatus,
+    pub verified_at: Option<str>,
+    pub created_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct DomainPage {
+    pub data: Vec<DomainListItem>,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum DomainStatus {
+    NotStarted,
+    Pending,
+    Verified,
+    Failed,
+    TemporaryFailure,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `not_started`.
+pub fn DomainStatus.as_str(value: DomainStatus) -> str {
+    match value {
+        .NotStarted => "not_started",
+        .Pending => "pending",
+        .Verified => "verified",
+        .Failed => "failed",
+        .TemporaryFailure => "temporary_failure",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for DomainStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> DomainStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> DomainStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "not_started" => .NotStarted,
+            "pending" => .Pending,
+            "verified" => .Verified,
+            "failed" => .Failed,
+            "temporary_failure" => .TemporaryFailure,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> DomainStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "DomainStatus", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum RecordKind {
+    Dkim,
+    ReturnPath,
+    Dmarc,
+    TrackingCname,
+    TrackingCaa,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `dkim`.
+pub fn RecordKind.as_str(value: RecordKind) -> str {
+    match value {
+        .Dkim => "dkim",
+        .ReturnPath => "return_path",
+        .Dmarc => "dmarc",
+        .TrackingCname => "tracking_cname",
+        .TrackingCaa => "tracking_caa",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for RecordKind {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> RecordKind fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> RecordKind fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "dkim" => .Dkim,
+            "return_path" => .ReturnPath,
+            "dmarc" => .Dmarc,
+            "tracking_cname" => .TrackingCname,
+            "tracking_caa" => .TrackingCaa,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> RecordKind fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "RecordKind", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum TrackingStatus {
+    NotStarted,
+    Pending,
+    Issuing,
+    Verified,
+    Failed,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `not_started`.
+pub fn TrackingStatus.as_str(value: TrackingStatus) -> str {
+    match value {
+        .NotStarted => "not_started",
+        .Pending => "pending",
+        .Issuing => "issuing",
+        .Verified => "verified",
+        .Failed => "failed",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for TrackingStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> TrackingStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> TrackingStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "not_started" => .NotStarted,
+            "pending" => .Pending,
+            "issuing" => .Issuing,
+            "verified" => .Verified,
+            "failed" => .Failed,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> TrackingStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "TrackingStatus", found: .Missing }
+    }
+}

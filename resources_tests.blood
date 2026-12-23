@@ -1,0 +1,157 @@
+namespace inboxjot
+
+priv const IMAGE: str = r#"{"id":"img_1","file_name":"logo.png","url":"https://assets.example/logo.png","content_type":"image/png","size_bytes":8,"width":1,"height":1,"creator_name":null,"created_at":"2026-10-10T09:00:00.000Z"}"#
+priv const UPLOAD: str = r#"{"upload_url":"https://storage.example/put?sig=1","key":"up_1"}"#
+
+priv fn build_png() -> Vec<u8> {
+    [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+}
+
+test "uploads an image in three steps and keeps the key from storage" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        http.ClientStubCtrl.on_post("/v1/images/presign", 200, UPLOAD)
+        http.ClientStubCtrl.on_put("/put", 200, "")
+        http.ClientStubCtrl.on_post("/v1/images", 201, IMAGE)
+
+        let image = UploadImage { file: build_png(), file_name: .Some("logo.png") }
+        assert Client.new("ibx_test").images().upload(image)?.id == "img_1"
+
+        let requests = http.ClientStubCtrl.requests()
+        assert requests.len() == 3
+        assert requests[0].body == http.ClientBody.Json { data: r#"{"content_type":"image/png","size":8}"# }
+        assert requests[1].url == "https://storage.example/put?sig=1"
+        assert requests[1].headers.get("Content-Type") == .Some("image/png")
+        assert requests[1].headers.get("Authorization") == .None
+        assert requests[2].body == http.ClientBody.Json { data: r#"{"key":"up_1","file_name":"logo.png"}"# }
+    }
+}
+
+test "fails when storage refuses the upload" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        http.ClientStubCtrl.on_post("/v1/images/presign", 200, UPLOAD)
+        http.ClientStubCtrl.on_put("/put", 403, "<Error/>")
+        let result = try Client.new("ibx_test").images().upload(UploadImage { file: build_png() })
+        assert result is .Err(.Api(error)) && error.status == 403 && error.message == "The image upload failed with status 403"
+    }
+}
+
+test "refuses a bad file and an idempotency key before any request" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let images = Client.new("ibx_test").images()
+        let text = try images.upload(UploadImage { file: std.bytes.of_str("<svg/>") })
+        assert text is .Err(.UnsupportedImage)
+        let keyed = try images.with_idempotency_key("k").upload(UploadImage { file: build_png() })
+        assert keyed is .Err(.UnsupportedIdempotencyKey)
+        assert http.ClientStubCtrl.request_count() == 0
+    }
+}
+
+test "returns download links without following them" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let messages = Client.new("ibx_test").messages()
+        reply_always(302, [("Location", "https://storage.example/raw?sig=1")], "")
+        assert messages.raw("msg_1")?.url == "https://storage.example/raw?sig=1"
+        assert_sent(.Get, "/v1/messages/msg_1/raw", .None)
+
+        http.ClientStubCtrl.clear_requests()
+        let _ = messages.attachment("msg_1", "att_1")?
+        assert_sent(.Get, "/v1/messages/msg_1/attachments/att_1", .None)
+    }
+}
+
+test "fails a download without a valid link" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let messages = Client.new("ibx_test").messages()
+        reply_always(302, [], "")
+        let missing = try messages.raw("msg_1")
+        assert missing is .Err(.MissingDownloadLink)
+
+        reply_always(302, [("Location", "/relative")], "")
+        let relative = try messages.raw("msg_1")
+        assert relative is .Err(.MissingDownloadLink)
+
+        reply_always(404, [], r#"{"name":"not_found","status":404,"message":"No message"}"#)
+        let unknown = try messages.raw("msg_1")
+        assert unknown is .Err(.Api(error)) && error.name == .NotFound
+    }
+}
+
+test "sends If-Match and does not retry a stale template update" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(412, [], r#"{"name":"precondition_failed","status":412,"message":"The draft changed"}"#)
+        let templates = Client.new("ibx_test").templates().with_if_match("\"abc\"")
+        let result = try templates.update("tpl_1", UpdateTemplate { subject: .Some("Hi") })
+        assert result is .Err(.Api(error)) && error.name == .PreconditionFailed
+
+        let requests = http.ClientStubCtrl.requests()
+        assert requests.len() == 1
+        assert requests[0].headers.get("If-Match") == .Some("\"abc\"")
+    }
+}
+
+test "points the version methods at a campaign variant" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_ok(r#"{"data":[],"total":0,"next_cursor":null,"prev_cursor":null}"#)
+        let campaigns = Client.new("ibx_test").campaigns().with_variant(.B)
+        let _ = campaigns.list_versions("cmp_1", ListVersions { per_page: .Some(5) })?
+        assert_sent(.Get, "/v1/campaigns/cmp_1/versions?variant=b&per_page=5", .None)
+    }
+}
+
+test "leaves, clears and sets a field" {
+    std.test.assert_eq("leave", std.json.encode(UpdateContact {}), "{}")
+    std.test.assert_eq("clear", std.json.encode(UpdateContact { last_name: .Some(.None), timezone: .Some(.None) }), r#"{"last_name":null,"timezone":null}"#)
+    std.test.assert_eq("set", std.json.encode(UpdateContact { last_name: .Some(.Some("Lovelace")) }), r#"{"last_name":"Lovelace"}"#)
+}
+
+test "writes the kind of an export next to its filters" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(500, [], "")
+        let exports = Client.new("ibx_test").exports()
+        let _ = try exports.create(.Contacts(ContactExportFilters {}))
+        let _ = try exports.create(.AuditEvents(AuditExportFilters { query: .Some("key") }))
+
+        let requests = http.ClientStubCtrl.requests()
+        assert requests[0].body == http.ClientBody.Json { data: r#"{"kind":"contacts","filters":{}}"# }
+        assert requests[1].body == http.ClientBody.Json { data: r#"{"kind":"audit_events","filters":{"query":"key"}}"# }
+    }
+}
+
+test "keeps a value that this version does not know" {
+    assert std.json.decode<EmailStatus>("\"teleported\"")? == .Unknown
+    assert std.json.decode<EmailStatus>("\"delivered\"")? == .Delivered
+}
+
+test "reads every kind of automation step" {
+    let steps = std.json.decode<Vec<AutomationStep>>(r#"[
+        {"type":"wait","id":"a","amount":3,"unit":"days","window":{"days":["mon","fri"],"start":"09:00","end":"17:00","time_zone":"Europe/Berlin"},"next":"b"},
+        {"id":"b","type":"check_if","paths":[{"name":null,"conditions":{"match":"all","rules":[{"match":"any","rules":[{"field":"email","operator":"contains","value":"x"}]},{"field":"event.paid","operator":"happened","filter":null}]},"next":null}],"no":null},
+        {"type":"track_event","id":"c","event":"trial.started","data":{"plan":"pro"},"next":null},
+        {"type":"teleport","id":"d","to":{"deep":[1,2]}}
+    ]"#)?
+    assert steps.len() == 4
+    assert steps[0] is .Wait(wait) && wait.window is .Some(window) && window.days[1] == .Fri
+    assert steps[1] is .CheckIf(check) && check.paths[0].conditions.rules[0] is .Group(group) && group.matching == .Any
+    assert steps[1] is .CheckIf(other) && other.paths[0].conditions.rules[1] is .Rule(rule) && rule.operator == .Happened
+    assert steps[2] is .TrackEvent(track) && track.event == "trial.started"
+    assert steps[3] is .Unknown
+
+    let again = std.json.decode<Vec<AutomationStep>>(std.json.encode(steps[0..3].to_vec()))?
+    assert again[0] == steps[0] && again[1] == steps[1] && again[2] == steps[2]
+}
+
+test "writes and reads a nested segment group" {
+    let rule = SegmentCondition.Rule(SegmentRule { field: "email", operator: .Contains, value: .Some(.Str { value: "acme" }) })
+    let purchase = SegmentCondition.Rule(SegmentRule {
+        field: "event.order.completed",
+        operator: .Happened,
+        filter: .Some(SegmentConditions { matching: .All, rules: [rule.clone()] }),
+    })
+    let conditions = SegmentConditions {
+        matching: .All,
+        rules: [.Group(SegmentConditions { matching: .Any, rules: [rule, purchase] })],
+    }
+    let encoded = std.json.encode(conditions)
+    std.test.assert_eq("group", encoded, r#"{"match":"all","rules":[{"match":"any","rules":[{"field":"email","operator":"contains","value":"acme"},{"field":"event.order.completed","operator":"happened","filter":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme"}]}}]}]}"#)
+    assert std.json.decode<SegmentConditions>(encoded)? == conditions
+}

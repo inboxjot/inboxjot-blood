@@ -1,0 +1,194 @@
+namespace inboxjot
+
+/// The events sent to webhooks, and each try. Get it with
+/// `Client.webhook_deliveries`.
+pub struct WebhookDeliveries {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// The events sent to webhooks, and each try.
+pub fn Client.webhook_deliveries(client: Client) -> WebhookDeliveries {
+    WebhookDeliveries { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn WebhookDeliveries.with_idempotency_key(move api: WebhookDeliveries, key: str) -> WebhookDeliveries {
+    WebhookDeliveries { key: .Some(key.clone()), ..api }
+}
+
+/// Lists the webhook deliveries of the workspace.
+pub fn WebhookDeliveries.list(api: WebhookDeliveries, params: ListWebhookDeliveries = ListWebhookDeliveries {}) -> WebhookDeliveryPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: encode_query(params) }
+    send_request(api.client, .Get, ["v1", "webhook-deliveries"], call)?
+}
+
+/// Gets a delivery with its request and every try.
+pub fn WebhookDeliveries.get(api: WebhookDeliveries, delivery_id: str) -> WebhookDeliveryDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "webhook-deliveries", delivery_id.clone()])?
+}
+
+/// Queues the same event again as a new delivery, with the same payload. The
+/// result holds the id of the new delivery, not of the one you replayed.
+pub fn WebhookDeliveries.replay(api: WebhookDeliveries, delivery_id: str) -> QueuedWebhookDelivery
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "webhook-deliveries", delivery_id.clone(), "replay"], call)?
+}
+
+/// The filters and the page of `WebhookDeliveries.list`.
+@derive(std.Json, std.Eq)
+pub struct ListWebhookDeliveries {
+    /// One webhook id or a comma-separated list. Keeps the deliveries to these
+    /// webhooks.
+    @std.Json(omit_empty: true)
+    pub endpoint_id: Option<str> = .None,
+    /// One event type or a comma-separated list, such as
+    /// `email.delivered,email.bounced`.
+    @std.Json(omit_empty: true)
+    pub event_type: Option<str> = .None,
+    /// `succeeded`, `retrying` or `failed`.
+    @std.Json(omit_empty: true)
+    pub outcome: Option<str> = .None,
+    /// A delivery id, an event id (`evt_…`) or an email id (`eml_…`). Keeps the
+    /// deliveries that match it.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+    /// The sort direction. The API default is `desc`, newest first.
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    /// A `next_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    /// A `prev_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    /// How many deliveries to return, from 1 to 100. The API default is 50.
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+/// A webhook delivery in a list.
+@derive(std.Json, std.Eq)
+pub struct WebhookDeliveryListItem {
+    /// The delivery id.
+    pub delivery_id: str,
+    /// The event id, also in the payload.
+    pub event_id: str,
+    /// The event type.
+    pub event_type: str,
+    /// The webhook the event went to.
+    pub endpoint_id: str,
+    /// The name of the webhook. `.None` when the webhook is deleted.
+    pub endpoint_name: Option<str>,
+    /// The email the event is about.
+    pub email_id: str,
+
+    /// The HTTP status your endpoint answered.
+    pub status: i32,
+    /// Which try this was.
+    pub attempt: i32,
+    /// How long the answer took, in milliseconds.
+    pub duration_ms: i32,
+
+    /// When the event was first sent.
+    pub created_at: str,
+    /// When it was last tried.
+    pub last_attempt_at: str,
+    /// When it is tried again, if it failed.
+    pub next_attempt_at: Option<str>,
+}
+
+/// A page of webhook deliveries.
+@derive(std.Json, std.Eq)
+pub struct WebhookDeliveryPage {
+    /// The deliveries on this page.
+    pub data: Vec<WebhookDeliveryListItem>,
+    /// Send it as `after` for the next page. `.None` on the last page.
+    pub next_cursor: Option<str>,
+    /// Send it as `before` for the page before. `.None` on the first page.
+    pub prev_cursor: Option<str>,
+}
+
+/// A webhook delivery with its request and every try.
+@derive(std.Json, std.Eq)
+pub struct WebhookDeliveryDetail {
+    /// The delivery id.
+    pub delivery_id: str,
+    /// The event id, also in the payload.
+    pub event_id: str,
+    /// The event type.
+    pub event_type: str,
+    /// The email the event is about.
+    pub email_id: str,
+
+    /// The webhook the event went to.
+    pub endpoint_id: str,
+    /// The name of the webhook. `.None` when the webhook is deleted.
+    pub endpoint_name: Option<str>,
+    /// The URL of the webhook. `.None` when the webhook is deleted.
+    pub endpoint_url: Option<str>,
+
+    /// The JSON body that was sent. Empty when it is past the retention period.
+    pub payload: str,
+    /// The headers of the request.
+    pub headers: WebhookDeliveryHeaders,
+    /// Every try, oldest first.
+    pub attempts: Vec<WebhookDeliveryAttempt>,
+
+    /// When the event was first sent.
+    pub created_at: str,
+    /// When it is tried again, if it failed.
+    pub next_attempt_at: Option<str>,
+}
+
+/// The headers of a webhook request.
+@derive(std.Json, std.Eq)
+pub struct WebhookDeliveryHeaders {
+    /// The `Content-Type` header. Always `application/json`.
+    @std.Json(rename: "Content-Type")
+    pub content_type: str,
+    /// The `User-Agent` header. Always `Inboxjot-Webhooks/1.0`.
+    @std.Json(rename: "User-Agent")
+    pub user_agent: str,
+    /// The `webhook-id` header: the event id.
+    @std.Json(rename: "webhook-id")
+    pub webhook_id: str,
+    /// The `webhook-timestamp` header: the Unix time of the last try, in seconds.
+    @std.Json(rename: "webhook-timestamp")
+    pub webhook_timestamp: str,
+    /// The `webhook-signature` header: the signature of the payload. Empty when the
+    /// payload is past the retention period.
+    @std.Json(rename: "webhook-signature")
+    pub webhook_signature: str,
+}
+
+/// One try of a webhook delivery.
+@derive(std.Json, std.Eq)
+pub struct WebhookDeliveryAttempt {
+    /// Which try this was, from 1.
+    pub attempt: i32,
+    /// The HTTP status your endpoint answered. `0` when it did not answer.
+    pub status: i32,
+    /// How long the answer took, in milliseconds.
+    pub duration_ms: i32,
+    /// Why the try failed. Empty when it succeeded.
+    pub error: str,
+    /// The body your endpoint answered. A long body is cut short.
+    pub response_body: str,
+    /// When the try was made.
+    pub attempted_at: str,
+}
+
+/// A webhook delivery that waits in the queue.
+@derive(std.Json, std.Eq)
+pub struct QueuedWebhookDelivery {
+    /// The id of the queued delivery.
+    pub delivery_id: str,
+}

@@ -1,0 +1,23 @@
+namespace inboxjot
+
+/// Reads the `type` of the JSON object at `at` without moving `at`.
+priv fn read_tag(bytes: [u8], at: u64) -> str fails { std.json.Bad } {
+    std.json.Cursor.new(bytes[at..bytes.len]).field("type")?.as_str()?
+}
+
+priv fn has_field(bytes: [u8], at: u64, name: str) -> bool fails { std.json.Bad } {
+    std.json.Cursor.new(bytes[at..bytes.len]).get_field(name)?.is_some()
+}
+
+/// Writes `value`, an object with at least one key, with `type` as its first key.
+priv fn put_tagged<T: std.Json>(tag: str, value: T, mut out: [u8], mut at: u64) {
+    let head = "{\"type\":\"$tag\""
+    let start = at
+    at += head.len()
+    std.Json.to_json(value, mut out, mut at)
+
+    head.push(",")
+    for i in 0..head.len() {
+        if start + i < out.len { out[start + i] = head.byte(i) }
+    }
+}

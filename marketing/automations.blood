@@ -1,0 +1,1060 @@
+namespace inboxjot
+
+/// Flows that send email when a contact does something. Get it with
+/// `Client.automations`.
+///
+/// Build and edit automations in the dashboard. The API reads them and turns them on
+/// and off.
+pub struct Automations {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// Flows that send email when a contact does something.
+pub fn Client.automations(client: Client) -> Automations {
+    Automations { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Automations.with_idempotency_key(move api: Automations, key: str) -> Automations {
+    Automations { key: .Some(key.clone()), ..api }
+}
+
+/// Lists the automations of the workspace, last updated first.
+pub fn Automations.list(api: Automations, params: ListAutomations = ListAutomations {}) -> AutomationPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "automations"], Call { query: encode_query(params) })?
+}
+
+/// Gets an automation with its trigger, steps, counts and the problems that stop
+/// it from turning on.
+pub fn Automations.get(api: Automations, automation_id: str) -> AutomationDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "automations", automation_id.clone()])?
+}
+
+/// Turns an automation on or off. Runs pause while it is off.
+///
+/// Before it turns on, Inboxjot runs the same checks as the dashboard. When one
+/// fails, the error names the step to change.
+pub fn Automations.update_status(api: Automations, automation_id: str, status: UpdateAutomationStatus) -> AutomationDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(status)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "automations", automation_id.clone(), "status"], call)?
+}
+
+/// The filters and the page of `Automations.list`.
+@derive(std.Json, std.Eq)
+pub struct ListAutomations {
+    /// Text to find in the name, up to 200 characters.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+    /// One status or a comma-separated list of `draft`, `on` and `off`.
+    @std.Json(omit_empty: true)
+    pub status: Option<str> = .None,
+
+    /// `updated`, `name` or `entered`. The API default is `updated`.
+    @std.Json(omit_empty: true)
+    pub sort: Option<str> = .None,
+    /// The sort direction. The API default is `desc`.
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    /// A `next_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    /// A `prev_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    /// How many automations to return, from 1 to 100. The API default is 50.
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+/// The new status of `Automations.update_status`.
+@derive(std.Json, std.Eq)
+pub struct UpdateAutomationStatus {
+    /// `On` starts the automation. `Off` stops it.
+    pub status: AutomationStatus,
+}
+
+/// The status that `Automations.update_status` sets.
+@derive(Copy, std.Eq, std.Show)
+pub enum AutomationStatus {
+    /// Starts the automation.
+    On,
+    /// Stops the automation.
+    Off,
+}
+
+/// The API name of the value, such as `on`.
+pub fn AutomationStatus.as_str(value: AutomationStatus) -> str {
+    match value {
+        .On => "on",
+        .Off => "off",
+    }
+}
+
+impl std.Json for AutomationStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AutomationStatus fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "on" => .On,
+            "off" => .Off,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "AutomationStatus", found: .Str },
+        }
+    }
+    fn absent() -> AutomationStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationStatus", found: .Missing }
+    }
+}
+
+/// Whether an automation runs.
+@derive(Copy, std.Eq, std.Show)
+pub enum AutomationState {
+    /// Never turned on.
+    Draft,
+    /// Starts runs and moves them on.
+    On,
+    /// Starts no runs. The runs in progress pause.
+    Off,
+    /// A status this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `draft`.
+pub fn AutomationState.as_str(value: AutomationState) -> str {
+    match value {
+        .Draft => "draft",
+        .On => "on",
+        .Off => "off",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AutomationState {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationState fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AutomationState fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "draft" => .Draft,
+            "on" => .On,
+            "off" => .Off,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AutomationState fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationState", found: .Missing }
+    }
+}
+
+/// An automation in a list.
+@derive(std.Json, std.Eq)
+pub struct AutomationListItem {
+    /// The automation id, such as `aut_…`.
+    pub id: str,
+    /// The automation name.
+    pub name: str,
+    /// A note about what the automation does.
+    pub description: Option<str>,
+    /// Whether the automation runs.
+    pub status: AutomationState,
+
+    /// What starts a run for a contact. `.None` until it is set.
+    pub trigger: Option<AutomationTrigger>,
+    /// The event name, or the name of the topic or segment in the trigger.
+    pub trigger_label: Option<str>,
+
+    /// How many runs started.
+    pub entered_count: i32,
+    /// How many runs are in progress.
+    pub active_count: i32,
+    /// How many emails the automation sent.
+    pub sent_count: i32,
+
+    /// When it was last turned on. `.None` when it was never on.
+    pub turned_on_at: Option<str>,
+    /// When it was created.
+    pub created_at: str,
+    /// When it last changed.
+    pub updated_at: str,
+}
+
+/// A page of automations.
+@derive(std.Json, std.Eq)
+pub struct AutomationPage {
+    /// The automations on this page.
+    pub data: Vec<AutomationListItem>,
+    /// Send it as `after` for the next page. `.None` on the last page.
+    pub next_cursor: Option<str>,
+    /// Send it as `before` for the page before. `.None` on the first page.
+    pub prev_cursor: Option<str>,
+}
+
+/// An automation with its trigger, steps, counts and problems.
+@derive(std.Json, std.Eq)
+pub struct AutomationDetail {
+    /// The automation id, such as `aut_…`.
+    pub id: str,
+    /// The workspace id.
+    pub workspace_id: str,
+    /// The automation name.
+    pub name: str,
+    /// A note about what the automation does.
+    pub description: Option<str>,
+    /// Whether the automation runs.
+    pub status: AutomationState,
+
+    /// What starts a run for a contact. `.None` until it is set.
+    pub trigger: Option<AutomationTrigger>,
+    /// The event name, or the name of the topic or segment in the trigger.
+    pub trigger_label: Option<str>,
+    /// Each step by its id.
+    pub steps: Map<str, AutomationStep>,
+    /// The id of the step that runs first.
+    pub first_step_id: Option<str>,
+    /// What ends a run early. `.None` when nothing does.
+    pub exit: Option<AutomationExit>,
+    /// Whether a contact can start a new run after the last one ends.
+    pub allow_reentry: bool,
+
+    /// How many runs started.
+    pub entered_count: i32,
+    /// How many runs are in progress.
+    pub active_count: i32,
+    /// How many runs reached the last step.
+    pub completed_count: i32,
+    /// How many runs stopped before the last step.
+    pub exited_count: i32,
+    /// How many emails the automation sent.
+    pub sent_count: i32,
+
+    /// The templates that the steps send.
+    pub templates: Vec<AutomationTemplate>,
+    /// The segments that the trigger and the steps use.
+    pub segments: Vec<AutomationSegment>,
+    /// The counts of each step by its id.
+    pub step_stats: Map<str, AutomationStepStats>,
+    /// What stops the automation from turning on. Empty when it can turn on.
+    pub problems: Vec<AutomationProblem>,
+
+    /// The id of the user who created it.
+    pub creator_id: str,
+    /// When it was last turned on. `.None` when it was never on.
+    pub turned_on_at: Option<str>,
+    /// When it was created.
+    pub created_at: str,
+    /// When it last changed.
+    pub updated_at: str,
+}
+
+/// What starts a run for a contact.
+@derive(std.Eq)
+pub enum AutomationTrigger {
+    Event(EventTrigger),
+    TopicSubscribed(TopicSubscribedTrigger),
+    SegmentAdded(SegmentAddedTrigger),
+    SegmentMatched(SegmentMatchedTrigger),
+    DateProperty(DatePropertyTrigger),
+    /// A type that this version of the SDK does not know.
+    Unknown,
+}
+
+impl std.Json for AutomationTrigger {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Event(value) => put_tagged("event", value, mut out, mut at),
+            .TopicSubscribed(value) => put_tagged("topic_subscribed", value, mut out, mut at),
+            .SegmentAdded(value) => put_tagged("segment_added", value, mut out, mut at),
+            .SegmentMatched(value) => put_tagged("segment_matched", value, mut out, mut at),
+            .DateProperty(value) => put_tagged("date_property", value, mut out, mut at),
+            .Unknown => std.json.put_str(mut out, mut at, "unknown"),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationTrigger fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> AutomationTrigger fails { std.json.Bad } {
+        match read_tag(bytes, at)? {
+            "event" => .Event(std.Json.from_json_at<EventTrigger>(bytes, mut at, depth)?),
+            "topic_subscribed" => .TopicSubscribed(std.Json.from_json_at<TopicSubscribedTrigger>(bytes, mut at, depth)?),
+            "segment_added" => .SegmentAdded(std.Json.from_json_at<SegmentAddedTrigger>(bytes, mut at, depth)?),
+            "segment_matched" => .SegmentMatched(std.Json.from_json_at<SegmentMatchedTrigger>(bytes, mut at, depth)?),
+            "date_property" => .DateProperty(std.Json.from_json_at<DatePropertyTrigger>(bytes, mut at, depth)?),
+            _ => {
+                std.json.skip_value_at(bytes, mut at, depth)?
+                .Unknown
+            },
+        }
+    }
+    fn absent() -> AutomationTrigger fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationTrigger", found: .Missing }
+    }
+}
+
+/// The fields of `AutomationTrigger.Event`.
+@derive(std.Json, std.Eq)
+pub struct EventTrigger {
+    /// The event name that starts a run, such as `user.created`.
+    pub event: str,
+    /// Starts a run only when the event data matches. Rules use `data.<path>` fields.
+    pub conditions: Option<AutomationConditions>,
+}
+
+/// The fields of `AutomationTrigger.TopicSubscribed`.
+@derive(std.Json, std.Eq)
+pub struct TopicSubscribedTrigger {
+    /// The topic.
+    pub topic_id: str,
+}
+
+/// The fields of `AutomationTrigger.SegmentAdded`.
+@derive(std.Json, std.Eq)
+pub struct SegmentAddedTrigger {
+    /// The static segment.
+    pub segment_id: str,
+}
+
+/// The fields of `AutomationTrigger.SegmentMatched`.
+@derive(std.Json, std.Eq)
+pub struct SegmentMatchedTrigger {
+    /// The dynamic segment.
+    pub segment_id: str,
+}
+
+/// The fields of `AutomationTrigger.DateProperty`.
+@derive(std.Json, std.Eq)
+pub struct DatePropertyTrigger {
+    /// The key of a date contact property, such as `renews_at`.
+    pub property: str,
+    /// Days from the date. `-3` starts a run 3 days before it, and `2` two days after.
+    pub offset_days: Option<i32>,
+    /// The time of day to start runs, such as `09:00`.
+    pub time: str,
+    /// The time zone of `time`, such as `America/New_York`.
+    pub time_zone: str,
+    /// Matches the month and day every year, such as for a birthday.
+    pub yearly: Option<bool>,
+}
+
+/// One step of an automation.
+@derive(std.Eq)
+pub enum AutomationStep {
+    SendEmail(SendEmailStep),
+    Wait(WaitStep),
+    WaitForEvent(WaitForEventStep),
+    CheckIf(CheckIfStep),
+    RandomSplit(RandomSplitStep),
+    UpdateContact(UpdateContactStep),
+    UpdateTopic(UpdateTopicStep),
+    UpdateSegment(UpdateSegmentStep),
+    TrackEvent(TrackEventStep),
+    /// A type that this version of the SDK does not know.
+    Unknown,
+}
+
+impl std.Json for AutomationStep {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .SendEmail(value) => put_tagged("send_email", value, mut out, mut at),
+            .Wait(value) => put_tagged("wait", value, mut out, mut at),
+            .WaitForEvent(value) => put_tagged("wait_for_event", value, mut out, mut at),
+            .CheckIf(value) => put_tagged("check_if", value, mut out, mut at),
+            .RandomSplit(value) => put_tagged("random_split", value, mut out, mut at),
+            .UpdateContact(value) => put_tagged("update_contact", value, mut out, mut at),
+            .UpdateTopic(value) => put_tagged("update_topic", value, mut out, mut at),
+            .UpdateSegment(value) => put_tagged("update_segment", value, mut out, mut at),
+            .TrackEvent(value) => put_tagged("track_event", value, mut out, mut at),
+            .Unknown => std.json.put_str(mut out, mut at, "unknown"),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationStep fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> AutomationStep fails { std.json.Bad } {
+        match read_tag(bytes, at)? {
+            "send_email" => .SendEmail(std.Json.from_json_at<SendEmailStep>(bytes, mut at, depth)?),
+            "wait" => .Wait(std.Json.from_json_at<WaitStep>(bytes, mut at, depth)?),
+            "wait_for_event" => .WaitForEvent(std.Json.from_json_at<WaitForEventStep>(bytes, mut at, depth)?),
+            "check_if" => .CheckIf(std.Json.from_json_at<CheckIfStep>(bytes, mut at, depth)?),
+            "random_split" => .RandomSplit(std.Json.from_json_at<RandomSplitStep>(bytes, mut at, depth)?),
+            "update_contact" => .UpdateContact(std.Json.from_json_at<UpdateContactStep>(bytes, mut at, depth)?),
+            "update_topic" => .UpdateTopic(std.Json.from_json_at<UpdateTopicStep>(bytes, mut at, depth)?),
+            "update_segment" => .UpdateSegment(std.Json.from_json_at<UpdateSegmentStep>(bytes, mut at, depth)?),
+            "track_event" => .TrackEvent(std.Json.from_json_at<TrackEventStep>(bytes, mut at, depth)?),
+            _ => {
+                std.json.skip_value_at(bytes, mut at, depth)?
+                .Unknown
+            },
+        }
+    }
+    fn absent() -> AutomationStep fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationStep", found: .Missing }
+    }
+}
+
+/// The fields of `AutomationStep.SendEmail`.
+@derive(std.Json, std.Eq)
+pub struct SendEmailStep {
+    /// The step id.
+    pub id: str,
+    /// The template to send.
+    pub template_id: Option<str>,
+    /// The from address. Empty uses the address of the template.
+    pub from: str,
+    /// The subject. Empty uses the subject of the template.
+    pub subject: str,
+    /// The id of the step that runs next.
+    pub next: Option<str>,
+}
+
+/// The fields of `AutomationStep.Wait`.
+@derive(std.Json, std.Eq)
+pub struct WaitStep {
+    /// The step id.
+    pub id: str,
+    /// How long to wait. `0` works only with `window`.
+    pub amount: u32,
+    /// The unit of `amount`.
+    pub unit: AutomationWaitUnit,
+    /// After the wait, goes on only on these days and hours.
+    pub window: Option<AutomationWaitWindow>,
+    /// The id of the step that runs next.
+    pub next: Option<str>,
+}
+
+/// The fields of `AutomationStep.WaitForEvent`.
+@derive(std.Json, std.Eq)
+pub struct WaitForEventStep {
+    /// The step id.
+    pub id: str,
+    /// The events to wait for, each with its own next step. The first one to arrive
+    /// and match wins.
+    pub paths: Vec<AutomationWaitPath>,
+    /// How long to wait for an event.
+    pub timeout_amount: u32,
+    /// The unit of `timeout_amount`.
+    pub timeout_unit: AutomationWaitUnit,
+    /// What happens when time runs out.
+    pub on_timeout: Option<AutomationTimeoutAction>,
+    /// The id of the step that runs after a `Branch` timeout.
+    pub timeout_next: Option<str>,
+}
+
+/// The fields of `AutomationStep.CheckIf`.
+@derive(std.Json, std.Eq)
+pub struct CheckIfStep {
+    /// The step id.
+    pub id: str,
+    /// The paths, checked from top to bottom. With one path it reads as Yes and No.
+    pub paths: Vec<AutomationCheckPath>,
+    /// Where contacts go when they match no path.
+    pub no: Option<str>,
+}
+
+/// The fields of `AutomationStep.RandomSplit`.
+@derive(std.Json, std.Eq)
+pub struct RandomSplitStep {
+    /// The step id.
+    pub id: str,
+    /// The paths. A contact always takes the same path of a step.
+    pub paths: Vec<AutomationSplitPath>,
+}
+
+/// The fields of `AutomationStep.UpdateContact`.
+@derive(std.Json, std.Eq)
+pub struct UpdateContactStep {
+    /// The step id.
+    pub id: str,
+    /// `first_name`, `last_name` or a contact property key.
+    pub field: str,
+    /// The new value. It can use merge tags. An empty value clears the field.
+    pub value: str,
+    /// The id of the step that runs next.
+    pub next: Option<str>,
+}
+
+/// The fields of `AutomationStep.UpdateTopic`.
+@derive(std.Json, std.Eq)
+pub struct UpdateTopicStep {
+    /// The step id.
+    pub id: str,
+    /// What to do with the topic.
+    pub action: AutomationTopicAction,
+    /// The topic.
+    pub topic_id: Option<str>,
+    /// The id of the step that runs next.
+    pub next: Option<str>,
+}
+
+/// The fields of `AutomationStep.UpdateSegment`.
+@derive(std.Json, std.Eq)
+pub struct UpdateSegmentStep {
+    /// The step id.
+    pub id: str,
+    /// What to do with the segment.
+    pub action: AutomationSegmentAction,
+    /// The static segment.
+    pub segment_id: Option<str>,
+    /// The id of the step that runs next.
+    pub next: Option<str>,
+}
+
+/// The fields of `AutomationStep.TrackEvent`.
+@derive(std.Json, std.Eq)
+pub struct TrackEventStep {
+    /// The step id.
+    pub id: str,
+    /// The event to record, such as `trial.started`.
+    pub event: str,
+    /// The event data. Values can use merge tags.
+    pub data: Option<Map<str, str>>,
+    /// The id of the step that runs next.
+    pub next: Option<str>,
+}
+
+/// The unit of a wait.
+@derive(Copy, std.Eq, std.Show)
+pub enum AutomationWaitUnit {
+    Minutes,
+    Hours,
+    Days,
+    /// A unit this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `minutes`.
+pub fn AutomationWaitUnit.as_str(value: AutomationWaitUnit) -> str {
+    match value {
+        .Minutes => "minutes",
+        .Hours => "hours",
+        .Days => "days",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AutomationWaitUnit {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationWaitUnit fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AutomationWaitUnit fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "minutes" => .Minutes,
+            "hours" => .Hours,
+            "days" => .Days,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AutomationWaitUnit fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationWaitUnit", found: .Missing }
+    }
+}
+
+/// The days and hours a run can go on after a wait, in the contact's time zone.
+@derive(std.Json, std.Eq)
+pub struct AutomationWaitWindow {
+    /// The days a run can go on.
+    pub days: Vec<AutomationWaitDay>,
+    /// When the hours start, such as `09:00`.
+    pub start: str,
+    /// When the hours end, such as `17:00`.
+    pub end: str,
+    /// The time zone for contacts without one, such as `America/New_York`.
+    pub time_zone: str,
+}
+
+/// A day of the week in a wait window.
+@derive(Copy, std.Eq, std.Show)
+pub enum AutomationWaitDay {
+    Mon,
+    Tue,
+    Wed,
+    Thu,
+    Fri,
+    Sat,
+    Sun,
+    /// A day this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `mon`.
+pub fn AutomationWaitDay.as_str(value: AutomationWaitDay) -> str {
+    match value {
+        .Mon => "mon",
+        .Tue => "tue",
+        .Wed => "wed",
+        .Thu => "thu",
+        .Fri => "fri",
+        .Sat => "sat",
+        .Sun => "sun",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AutomationWaitDay {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationWaitDay fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AutomationWaitDay fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "mon" => .Mon,
+            "tue" => .Tue,
+            "wed" => .Wed,
+            "thu" => .Thu,
+            "fri" => .Fri,
+            "sat" => .Sat,
+            "sun" => .Sun,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AutomationWaitDay fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationWaitDay", found: .Missing }
+    }
+}
+
+/// One event that a `WaitForEvent` step waits for.
+@derive(std.Json, std.Eq)
+pub struct AutomationWaitPath {
+    /// A name shown on the canvas. Without one, the canvas shows the event name.
+    pub name: Option<str>,
+    /// The event to wait for, such as `order.completed`.
+    pub event: str,
+    /// Takes this path only when the event data matches.
+    pub conditions: Option<AutomationConditions>,
+    /// The id of the step that runs next.
+    pub next: Option<str>,
+}
+
+/// What a `WaitForEvent` step does when time runs out.
+@derive(Copy, std.Eq, std.Show)
+pub enum AutomationTimeoutAction {
+    /// Follows the only path.
+    Continue,
+    /// Follows `timeout_next`.
+    Branch,
+    /// An action this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `continue`.
+pub fn AutomationTimeoutAction.as_str(value: AutomationTimeoutAction) -> str {
+    match value {
+        .Continue => "continue",
+        .Branch => "branch",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AutomationTimeoutAction {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationTimeoutAction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AutomationTimeoutAction fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "continue" => .Continue,
+            "branch" => .Branch,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AutomationTimeoutAction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationTimeoutAction", found: .Missing }
+    }
+}
+
+/// One path of a `CheckIf` step.
+@derive(std.Json, std.Eq)
+pub struct AutomationCheckPath {
+    /// A name shown on the canvas. Without one, the canvas shows the first condition.
+    pub name: Option<str>,
+    /// The contact takes this path when they match.
+    pub conditions: AutomationConditions,
+    /// The id of the step that runs next.
+    pub next: Option<str>,
+}
+
+/// One path of a `RandomSplit` step.
+@derive(std.Json, std.Eq)
+pub struct AutomationSplitPath {
+    /// A name shown on the canvas. Without one, the canvas shows the percentage.
+    pub name: Option<str>,
+    /// The share of contacts that take this path, from 0 to 100.
+    pub percent: u32,
+    /// The id of the step that runs next.
+    pub next: Option<str>,
+}
+
+/// What an `UpdateTopic` step does.
+@derive(Copy, std.Eq, std.Show)
+pub enum AutomationTopicAction {
+    Subscribe,
+    Unsubscribe,
+    /// An action this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `subscribe`.
+pub fn AutomationTopicAction.as_str(value: AutomationTopicAction) -> str {
+    match value {
+        .Subscribe => "subscribe",
+        .Unsubscribe => "unsubscribe",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AutomationTopicAction {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationTopicAction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AutomationTopicAction fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "subscribe" => .Subscribe,
+            "unsubscribe" => .Unsubscribe,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AutomationTopicAction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationTopicAction", found: .Missing }
+    }
+}
+
+/// What an `UpdateSegment` step does.
+@derive(Copy, std.Eq, std.Show)
+pub enum AutomationSegmentAction {
+    Add,
+    Remove,
+    /// An action this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `add`.
+pub fn AutomationSegmentAction.as_str(value: AutomationSegmentAction) -> str {
+    match value {
+        .Add => "add",
+        .Remove => "remove",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AutomationSegmentAction {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationSegmentAction fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AutomationSegmentAction fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "add" => .Add,
+            "remove" => .Remove,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AutomationSegmentAction fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationSegmentAction", found: .Missing }
+    }
+}
+
+/// What ends a run early.
+@derive(std.Json, std.Eq)
+pub struct AutomationExit {
+    /// A run ends as soon as one of these events arrives.
+    pub events: Option<Vec<AutomationExitEvent>>,
+    /// A run ends before its next step when these match.
+    pub conditions: Option<AutomationConditions>,
+}
+
+/// An event that ends a run.
+@derive(std.Json, std.Eq)
+pub struct AutomationExitEvent {
+    /// The event that ends the run, such as `order.completed`.
+    pub event: str,
+    /// Ends the run only when the event data matches.
+    pub conditions: Option<AutomationConditions>,
+}
+
+/// A set of rules that a contact or an event matches.
+@derive(std.Json, std.Eq)
+pub struct AutomationConditions {
+    /// Whether every rule or one rule must match.
+    @std.Json(rename: "match")
+    pub matching: AutomationMatch,
+    /// The rules. A rule can be a group of rules, one level deep.
+    pub rules: Vec<AutomationCondition>,
+}
+
+/// How many rules of `AutomationConditions` must match.
+@derive(Copy, std.Eq, std.Show)
+pub enum AutomationMatch {
+    /// Every rule.
+    All,
+    /// One rule.
+    Any,
+    /// A value this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `all`.
+pub fn AutomationMatch.as_str(value: AutomationMatch) -> str {
+    match value {
+        .All => "all",
+        .Any => "any",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AutomationMatch {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationMatch fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AutomationMatch fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "all" => .All,
+            "any" => .Any,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AutomationMatch fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationMatch", found: .Missing }
+    }
+}
+
+/// One entry of `AutomationConditions.rules`.
+@derive(std.Eq)
+pub enum AutomationCondition {
+    /// A nested set of rules.
+    Group(AutomationConditions),
+    /// One rule.
+    Rule(AutomationRule),
+}
+
+impl std.Json for AutomationCondition {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        match x {
+            .Group(value) => std.Json.to_json(value, mut out, mut at),
+            .Rule(value) => std.Json.to_json(value, mut out, mut at),
+        }
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationCondition fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> AutomationCondition fails { std.json.Bad } {
+        if has_field(bytes, at, "rules")? {
+            .Group(std.Json.from_json_at<AutomationConditions>(bytes, mut at, depth)?)
+        } else {
+            .Rule(std.Json.from_json_at<AutomationRule>(bytes, mut at, depth)?)
+        }
+    }
+    fn absent() -> AutomationCondition fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationCondition", found: .Missing }
+    }
+}
+
+/// One rule of `AutomationConditions`.
+@derive(std.Json, std.Eq)
+pub struct AutomationRule {
+    /// The field to check, such as `email`, `property.<key>`, `segment`, `topic`,
+    /// `event.<name>`, `data.<path>` or `step.<id>`.
+    pub field: str,
+    /// How to compare the field.
+    pub operator: AutomationOperator,
+    /// What to compare with: text, a number, a boolean, a list, a window such as
+    /// `{ "count": 2, "days": 30 }`, or a reference such as `{ "ref": "trigger.cart_id" }`.
+    pub value: Option<std.json.Value>,
+    /// For an `event.<name>` rule: counts only events whose data matches.
+    pub filter: Option<AutomationConditions>,
+}
+
+/// How an `AutomationRule` compares its field.
+@derive(Copy, std.Eq, std.Show)
+pub enum AutomationOperator {
+    Is,
+    IsNot,
+    Contains,
+    NotContains,
+    StartsWith,
+    EndsWith,
+    IsSet,
+    IsNotSet,
+    Equals,
+    NotEquals,
+    GreaterThan,
+    GreaterThanOrEqual,
+    LessThan,
+    LessThanOrEqual,
+    Between,
+    Within,
+    NotWithin,
+    Before,
+    After,
+    InNext,
+    MoreThanAgo,
+    Anniversary,
+    In,
+    NotIn,
+    AtLeast,
+    Never,
+    Happened,
+    NotHappened,
+    Opened,
+    NotOpened,
+    Clicked,
+    NotClicked,
+    /// An operator this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `is`.
+pub fn AutomationOperator.as_str(value: AutomationOperator) -> str {
+    match value {
+        .Is => "is",
+        .IsNot => "is_not",
+        .Contains => "contains",
+        .NotContains => "not_contains",
+        .StartsWith => "starts_with",
+        .EndsWith => "ends_with",
+        .IsSet => "is_set",
+        .IsNotSet => "is_not_set",
+        .Equals => "equals",
+        .NotEquals => "not_equals",
+        .GreaterThan => "greater_than",
+        .GreaterThanOrEqual => "greater_than_or_equal",
+        .LessThan => "less_than",
+        .LessThanOrEqual => "less_than_or_equal",
+        .Between => "between",
+        .Within => "within",
+        .NotWithin => "not_within",
+        .Before => "before",
+        .After => "after",
+        .InNext => "in_next",
+        .MoreThanAgo => "more_than_ago",
+        .Anniversary => "anniversary",
+        .In => "in",
+        .NotIn => "not_in",
+        .AtLeast => "at_least",
+        .Never => "never",
+        .Happened => "happened",
+        .NotHappened => "not_happened",
+        .Opened => "opened",
+        .NotOpened => "not_opened",
+        .Clicked => "clicked",
+        .NotClicked => "not_clicked",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for AutomationOperator {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> AutomationOperator fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> AutomationOperator fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "is" => .Is,
+            "is_not" => .IsNot,
+            "contains" => .Contains,
+            "not_contains" => .NotContains,
+            "starts_with" => .StartsWith,
+            "ends_with" => .EndsWith,
+            "is_set" => .IsSet,
+            "is_not_set" => .IsNotSet,
+            "equals" => .Equals,
+            "not_equals" => .NotEquals,
+            "greater_than" => .GreaterThan,
+            "greater_than_or_equal" => .GreaterThanOrEqual,
+            "less_than" => .LessThan,
+            "less_than_or_equal" => .LessThanOrEqual,
+            "between" => .Between,
+            "within" => .Within,
+            "not_within" => .NotWithin,
+            "before" => .Before,
+            "after" => .After,
+            "in_next" => .InNext,
+            "more_than_ago" => .MoreThanAgo,
+            "anniversary" => .Anniversary,
+            "in" => .In,
+            "not_in" => .NotIn,
+            "at_least" => .AtLeast,
+            "never" => .Never,
+            "happened" => .Happened,
+            "not_happened" => .NotHappened,
+            "opened" => .Opened,
+            "not_opened" => .NotOpened,
+            "clicked" => .Clicked,
+            "not_clicked" => .NotClicked,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> AutomationOperator fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "AutomationOperator", found: .Missing }
+    }
+}
+
+/// A template that a step sends.
+@derive(std.Json, std.Eq)
+pub struct AutomationTemplate {
+    /// The template id.
+    pub id: str,
+    /// The template name.
+    pub name: str,
+    /// The subject of the published template.
+    pub subject: str,
+    /// The from address of the published template.
+    pub from: str,
+    /// The preview text of the published template.
+    pub preheader: str,
+}
+
+/// A segment that the trigger or a step uses.
+@derive(std.Json, std.Eq)
+pub struct AutomationSegment {
+    /// The segment id.
+    pub id: str,
+    /// The segment name.
+    pub name: str,
+    /// Whether the segment is static or dynamic.
+    @std.Json(rename: "type")
+    pub kind: SegmentType,
+}
+
+/// The counts of one step.
+@derive(std.Json, std.Eq)
+pub struct AutomationStepStats {
+    /// Runs that wait at the step.
+    pub waiting: i64,
+    /// Emails the step sent.
+    pub sent: i64,
+    /// Emails of the step that were opened.
+    pub opened: i64,
+    /// Emails of the step that were clicked.
+    pub clicked: i64,
+    /// Contacts who unsubscribed from an email of the step.
+    pub unsubscribed: i64,
+    /// Runs that matched a `CheckIf` step with one path.
+    pub yes: u64,
+    /// Runs that matched no path of a `CheckIf` step.
+    pub no: u64,
+    /// Runs that took each path of a `RandomSplit` step or of a `CheckIf` step with
+    /// more than one path, in path order.
+    pub paths: Vec<u64>,
+}
+
+/// A problem that stops an automation from turning on.
+@derive(std.Json, std.Eq)
+pub struct AutomationProblem {
+    /// The step to change. `.None` when the problem is not in a step.
+    pub step_id: Option<str>,
+    /// What to change before the automation can turn on.
+    pub message: str,
+}

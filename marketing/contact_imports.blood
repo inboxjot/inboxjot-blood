@@ -1,0 +1,154 @@
+namespace inboxjot
+
+/// Imports of contacts from a CSV file. Get it with `Client.contact_imports`.
+///
+/// An import runs three steps. Call `ContactImports.create_upload_url` for a
+/// signed URL, `PUT` the file to it, then call `ContactImports.create` with the
+/// key.
+pub struct ContactImports {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// Imports of contacts from a CSV file.
+pub fn Client.contact_imports(client: Client) -> ContactImports {
+    ContactImports { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn ContactImports.with_idempotency_key(move api: ContactImports, key: str) -> ContactImports {
+    ContactImports { key: .Some(key.clone()), ..api }
+}
+
+/// Lists the 20 latest imports of the workspace, newest first.
+pub fn ContactImports.list(api: ContactImports) -> Vec<ContactImport>
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "contact-imports"])?
+}
+
+/// Creates a signed URL to upload one CSV file to. `PUT` the file to
+/// `ImportUploadTarget.upload_url` with the same `Content-Type` and size, then
+/// call `ContactImports.create` with the key.
+pub fn ContactImports.create_upload_url(api: ContactImports, upload: CreateImportUploadUrl) -> ImportUploadTarget
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(upload)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "contact-imports", "presign"], call)?
+}
+
+/// Queues the import of an uploaded file. Call `ContactImports.get` to follow
+/// its progress.
+pub fn ContactImports.create(api: ContactImports, import: CreateContactImport) -> ContactImport
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(import)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "contact-imports"], call)?
+}
+
+/// Gets an import and its progress.
+pub fn ContactImports.get(api: ContactImports, import_id: str) -> ContactImport
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "contact-imports", import_id.clone()])?
+}
+
+/// The file of `ContactImports.create_upload_url`.
+@derive(std.Json, std.Eq)
+pub struct CreateImportUploadUrl {
+    /// The content type of the file: `text/csv` or `application/vnd.ms-excel`.
+    pub content_type: str,
+    /// The file size in bytes, up to 100 MB.
+    pub size: u64,
+}
+
+/// Where to upload one CSV file.
+@derive(std.Json, std.Eq)
+pub struct ImportUploadTarget {
+    /// The signed URL to `PUT` the file to. It works for 5 minutes.
+    pub upload_url: str,
+    /// The key to send as `file_key` to `ContactImports.create`.
+    pub key: str,
+}
+
+/// The uploaded file of `ContactImports.create` and how to read it.
+@derive(std.Json, std.Eq)
+pub struct CreateContactImport {
+    /// The `key` from `ContactImports.create_upload_url`.
+    pub file_key: str,
+    /// The name of the file, 1 to 255 characters.
+    pub file_name: str,
+    /// How many rows the file has, without the header row.
+    pub total_rows: i32,
+    /// Each column name and the contact field it fills: `email`, `first_name`,
+    /// `last_name` or a property key. `.None` skips the column. One column must fill
+    /// `email`.
+    pub mapping: Map<str, Option<str>>,
+
+    /// A static segment, by id or alias. The import adds each contact to it.
+    @std.Json(omit_empty: true)
+    pub segment_id: Option<str> = .None,
+    /// A topic, by id or alias. The import subscribes each contact to it.
+    @std.Json(omit_empty: true)
+    pub topic_id: Option<str> = .None,
+    /// Set to `true` to confirm that the contacts agreed to get the topic. Needed with
+    /// `topic_id`.
+    @std.Json(omit_empty: true)
+    pub topic_consent: Option<bool> = .None,
+}
+
+/// An import of contacts and its progress.
+@derive(std.Json, std.Eq)
+pub struct ContactImport {
+    /// The import id.
+    pub id: str,
+    /// The workspace id.
+    pub workspace_id: str,
+    /// The id of the user who started the import.
+    pub creator_id: str,
+
+    /// The name of the uploaded file.
+    pub file_name: str,
+    /// The key of the uploaded file. `.None` after the file is deleted.
+    pub file_key: Option<str>,
+    /// Each column of the file and the contact field it fills. `.None` skips the
+    /// column.
+    pub mapping: Map<str, Option<str>>,
+    /// The static segment that gets the contacts.
+    pub segment_id: Option<str>,
+    /// The topic that the contacts subscribe to.
+    pub topic_id: Option<str>,
+
+    /// `queued`, `importing`, `completed` or `failed`.
+    pub status: str,
+    /// How many rows the file has.
+    pub total_rows: i32,
+    /// How many rows the import has read.
+    pub processed_rows: i32,
+    /// How many contacts the import created.
+    pub created_count: i32,
+    /// How many contacts the import changed.
+    pub updated_count: i32,
+    /// How many rows the import skipped.
+    pub skipped_count: i32,
+    /// The rows that the import skipped, and why.
+    pub errors: Vec<ContactImportError>,
+
+    /// When the import finished. `.None` until then.
+    pub completed_at: Option<str>,
+    /// When the import started.
+    pub created_at: str,
+    /// When it last changed.
+    pub updated_at: str,
+}
+
+/// A row that an import skipped.
+@derive(std.Json, std.Eq)
+pub struct ContactImportError {
+    /// The row number in the file.
+    pub row: u64,
+    /// The email address in the row. Empty when the row has no valid address.
+    pub email: str,
+    /// Why the row was skipped.
+    pub reason: str,
+}

@@ -1,0 +1,159 @@
+namespace inboxjot
+
+/// Why a call failed.
+@derive(std.Eq)
+pub enum Error {
+    /// The API answered with an error.
+    Api(ApiError),
+    /// The request got no usable response, such as after a timeout or a network error.
+    Http { error: http.ClientError },
+    /// The response body does not have the expected shape.
+    Decode { error: std.json.Bad },
+    /// `INBOXJOT_API_KEY` is not set.
+    MissingApiKey,
+    /// The image is not a PNG, JPEG or GIF file.
+    UnsupportedImage,
+    /// `Images.upload` takes no idempotency key.
+    UnsupportedIdempotencyKey,
+    /// An id is empty, `.` or `..`, so it would change the request path.
+    InvalidId { id: str },
+    /// A download route answered without a valid `Location` link.
+    MissingDownloadLink,
+}
+
+/// The name of an API error, or `.None` for every other error.
+pub fn Error.name(failure: Error) -> Option<ErrorName> {
+    match failure {
+        .Api(error) => .Some(error.name),
+        _ => .None,
+    }
+}
+
+impl std.Show for Error {
+    fn show(x: Self, mut s: str) {
+        match x {
+            .Api(error) => s.push("${error.message} (${error.status} ${error.name.as_str()})"),
+            .Http { error } => s.push(error.describe()),
+            .Decode { error } => s.push("unexpected response body: ${error.format()}"),
+            .MissingApiKey => s.push("INBOXJOT_API_KEY is not set"),
+            .UnsupportedImage => s.push("The image must be a PNG, JPEG or GIF file"),
+            .UnsupportedIdempotencyKey => s.push("Image uploads do not accept an idempotency key"),
+            .InvalidId { id } => s.push("\"$id\" is not a valid id"),
+            .MissingDownloadLink => s.push("The response has no download link"),
+        }
+    }
+}
+
+/// An error answer of the API.
+@derive(std.Json, std.Eq, std.Show)
+pub struct ApiError {
+    pub name: ErrorName,
+    pub status: u16,
+    pub message: str,
+    /// The fields that failed validation.
+    @std.Json(omit_empty: true)
+    pub errors: Vec<ErrorItem> = [],
+    /// The id to send to support.
+    @std.Json(omit_empty: true)
+    pub request_id: Option<str> = .None,
+}
+
+/// One field that failed validation.
+@derive(std.Json, std.Eq, std.Show)
+pub struct ErrorItem {
+    pub message: str,
+    pub location: str,
+}
+
+/// What went wrong, as the API names it.
+@derive(Copy, std.Eq, std.Show)
+pub enum ErrorName {
+    ValidationError,
+    NotFound,
+    Unauthorized,
+    Forbidden,
+    InternalServerError,
+    BadRequest,
+    UserNotVerified,
+    DomainNotVerified,
+    RateLimitExceeded,
+    Conflict,
+    PreconditionFailed,
+    LimitExceeded,
+    TestMode,
+    ReauthenticationRequired,
+    InvalidIdempotencyKey,
+    ConcurrentIdempotentRequests,
+    InvalidIdempotentRequest,
+    PayloadTooLarge,
+    UnsupportedMediaType,
+    ServiceUnavailable,
+    UnknownError,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `validation_error`.
+pub fn ErrorName.as_str(value: ErrorName) -> str {
+    match value {
+        .ValidationError => "validation_error",
+        .NotFound => "not_found",
+        .Unauthorized => "unauthorized",
+        .Forbidden => "forbidden",
+        .InternalServerError => "internal_server_error",
+        .BadRequest => "bad_request",
+        .UserNotVerified => "user_not_verified",
+        .DomainNotVerified => "domain_not_verified",
+        .RateLimitExceeded => "rate_limit_exceeded",
+        .Conflict => "conflict",
+        .PreconditionFailed => "precondition_failed",
+        .LimitExceeded => "limit_exceeded",
+        .TestMode => "test_mode",
+        .ReauthenticationRequired => "reauthentication_required",
+        .InvalidIdempotencyKey => "invalid_idempotency_key",
+        .ConcurrentIdempotentRequests => "concurrent_idempotent_requests",
+        .InvalidIdempotentRequest => "invalid_idempotent_request",
+        .PayloadTooLarge => "payload_too_large",
+        .UnsupportedMediaType => "unsupported_media_type",
+        .ServiceUnavailable => "service_unavailable",
+        .UnknownError => "unknown_error",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for ErrorName {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> ErrorName fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> ErrorName fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "validation_error" => .ValidationError,
+            "not_found" => .NotFound,
+            "unauthorized" => .Unauthorized,
+            "forbidden" => .Forbidden,
+            "internal_server_error" => .InternalServerError,
+            "bad_request" => .BadRequest,
+            "user_not_verified" => .UserNotVerified,
+            "domain_not_verified" => .DomainNotVerified,
+            "rate_limit_exceeded" => .RateLimitExceeded,
+            "conflict" => .Conflict,
+            "precondition_failed" => .PreconditionFailed,
+            "limit_exceeded" => .LimitExceeded,
+            "test_mode" => .TestMode,
+            "reauthentication_required" => .ReauthenticationRequired,
+            "invalid_idempotency_key" => .InvalidIdempotencyKey,
+            "concurrent_idempotent_requests" => .ConcurrentIdempotentRequests,
+            "invalid_idempotent_request" => .InvalidIdempotentRequest,
+            "payload_too_large" => .PayloadTooLarge,
+            "unsupported_media_type" => .UnsupportedMediaType,
+            "service_unavailable" => .ServiceUnavailable,
+            "unknown_error" => .UnknownError,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> ErrorName fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "ErrorName", found: .Missing }
+    }
+}
+

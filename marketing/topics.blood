@@ -1,0 +1,175 @@
+namespace inboxjot
+
+/// The topics that contacts subscribe to. Get it with `Client.topics`.
+pub struct Topics {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// The topics that contacts subscribe to.
+pub fn Client.topics(client: Client) -> Topics {
+    Topics { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Topics.with_idempotency_key(move api: Topics, key: str) -> Topics {
+    Topics { key: .Some(key.clone()), ..api }
+}
+
+pub fn Topics.list(api: Topics, params: PageParams = PageParams {}) -> TopicPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "topics"], Call { query: encode_query(params) })?
+}
+
+pub fn Topics.create(api: Topics, topic: CreateTopic) -> Topic
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(topic)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "topics"], call)?
+}
+
+pub fn Topics.get(api: Topics, topic_id: str) -> Topic
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "topics", topic_id.clone()])?
+}
+
+pub fn Topics.update(api: Topics, topic_id: str, topic: UpdateTopic) -> Topic
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(topic)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "topics", topic_id.clone()], call)?
+}
+
+pub fn Topics.delete(api: Topics, topic_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "topics", topic_id.clone()], call)?
+}
+
+@derive(std.Json, std.Eq)
+pub struct CreateTopic {
+    pub name: str,
+
+    @std.Json(omit_empty: true)
+    pub alias: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub description: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub default_subscribed: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub visibility: Option<TopicVisibility> = .None,
+
+    @std.Json(omit_empty: true)
+    pub double_opt_in: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub form_enabled: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub sender_name: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub sender_email: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub redirect_url: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub brand_id: Option<str> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct UpdateTopic {
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub alias: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub description: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub default_subscribed: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub visibility: Option<TopicVisibility> = .None,
+
+    @std.Json(omit_empty: true)
+    pub double_opt_in: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub form_enabled: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub sender_name: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub sender_email: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub redirect_url: Option<Option<str>> = .None,
+    /// The brand that owns the topic. It cannot change after create.
+    @std.Json(omit_empty: true)
+    pub brand_id: Option<str> = .None,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum TopicVisibility {
+    Public,
+    Private,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `public`.
+pub fn TopicVisibility.as_str(value: TopicVisibility) -> str {
+    match value {
+        .Public => "public",
+        .Private => "private",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for TopicVisibility {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> TopicVisibility fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> TopicVisibility fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "public" => .Public,
+            "private" => .Private,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> TopicVisibility fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "TopicVisibility", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct Topic {
+    pub id: str,
+    pub brand_id: Option<str>,
+    pub name: str,
+    pub alias: Option<str>,
+    pub description: Option<str>,
+    pub default_subscribed: bool,
+    pub visibility: TopicVisibility,
+
+    pub double_opt_in: bool,
+    pub form_enabled: bool,
+    pub sender_name: Option<str>,
+    pub sender_email: Option<str>,
+    pub redirect_url: Option<str>,
+
+    pub is_default: bool,
+    pub counts: TopicCounts,
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TopicCounts {
+    pub subscribed: i32,
+    pub pending: i32,
+    pub unsubscribed: i32,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TopicPage {
+    pub data: Vec<Topic>,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}

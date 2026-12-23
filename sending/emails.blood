@@ -1,0 +1,523 @@
+namespace inboxjot
+
+/// Sent, scheduled and batch emails. Get it with `Client.emails`.
+pub struct Emails {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// Sent, scheduled and batch emails.
+pub fn Client.emails(client: Client) -> Emails {
+    Emails { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Emails.with_idempotency_key(move api: Emails, key: str) -> Emails {
+    Emails { key: .Some(key.clone()), ..api }
+}
+
+pub fn Emails.send(api: Emails, email: SendEmail) -> QueuedEmail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(email)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "emails"], call)?
+}
+
+pub fn Emails.batch(api: Emails, emails: Vec<BatchEmail>) -> QueuedBatch
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(emails)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "emails", "batch"], call)?
+}
+
+pub fn Emails.list(api: Emails, params: ListEmails = ListEmails {}) -> EmailPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "emails"], Call { query: encode_query(params) })?
+}
+
+pub fn Emails.get(api: Emails, email_id: str) -> Email
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "emails", email_id.clone()])?
+}
+
+pub fn Emails.update(api: Emails, email_id: str, email: UpdateEmail) -> RescheduledEmail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(email)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "emails", email_id.clone()], call)?
+}
+
+pub fn Emails.cancel(api: Emails, email_id: str) -> CanceledEmail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "emails", email_id.clone(), "cancel"], call)?
+}
+
+/// Lists the events of an email, oldest first.
+pub fn Emails.list_events(api: Emails, email_id: str) -> EmailEventList
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "emails", email_id.clone(), "events"])?
+}
+
+pub fn Emails.list_attachments(api: Emails, email_id: str) -> AttachmentList
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "emails", email_id.clone(), "attachments"])?
+}
+
+pub fn Emails.get_attachment(api: Emails, email_id: str, attachment_id: str) -> Attachment
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "emails", email_id.clone(), "attachments", attachment_id.clone()])?
+}
+
+@derive(std.Json, std.Eq)
+pub struct UpdateEmail {
+    pub scheduled_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SendEmail {
+    @std.Json(omit_empty: true)
+    pub from: Option<str> = .None,
+    pub to: Vec<str>,
+    @std.Json(omit_empty: true)
+    pub cc: Vec<str> = [],
+    @std.Json(omit_empty: true)
+    pub bcc: Vec<str> = [],
+    @std.Json(omit_empty: true)
+    pub reply_to: Vec<str> = [],
+
+    @std.Json(omit_empty: true)
+    pub subject: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub template: Option<TemplateRef> = .None,
+    @std.Json(omit_empty: true)
+    pub html: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub text: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub headers: Map<str, str> = Map.new(),
+    @std.Json(omit_empty: true)
+    pub tags: Vec<Tag> = [],
+    @std.Json(omit_empty: true)
+    pub scheduled_at: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub attachments: Vec<AttachmentInput> = [],
+
+    @std.Json(omit_empty: true)
+    pub open_tracking: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub click_tracking: Option<bool> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct BatchEmail {
+    @std.Json(omit_empty: true)
+    pub from: Option<str> = .None,
+    pub to: Vec<str>,
+    @std.Json(omit_empty: true)
+    pub cc: Vec<str> = [],
+    @std.Json(omit_empty: true)
+    pub bcc: Vec<str> = [],
+    @std.Json(omit_empty: true)
+    pub reply_to: Vec<str> = [],
+
+    @std.Json(omit_empty: true)
+    pub subject: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub template: Option<TemplateRef> = .None,
+    @std.Json(omit_empty: true)
+    pub html: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub text: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub headers: Map<str, str> = Map.new(),
+    @std.Json(omit_empty: true)
+    pub tags: Vec<Tag> = [],
+
+    @std.Json(omit_empty: true)
+    pub open_tracking: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub click_tracking: Option<bool> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TemplateRef {
+    pub id: str,
+    @std.Json(omit_empty: true)
+    pub variables: Map<str, std.json.Value> = Map.new(),
+}
+
+@derive(std.Json, std.Eq)
+pub struct Tag {
+    pub name: str,
+    pub value: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct AttachmentInput {
+    pub filename: str,
+    @std.Json(omit_empty: true)
+    pub content: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub path: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub content_type: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub content_id: Option<str> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct QueuedEmail {
+    pub id: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct QueuedBatch {
+    pub data: Vec<QueuedEmail>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Email {
+    pub id: str,
+    pub from: str,
+    pub to: Vec<str>,
+    pub cc: Vec<str>,
+    pub bcc: Vec<str>,
+
+    pub subject: str,
+    pub tags: Vec<Tag>,
+    pub status: EmailStatus,
+    pub source: EmailSource,
+
+    pub scheduled_at: Option<str>,
+    pub sent_at: Option<str>,
+    pub created_at: str,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum EmailStatus {
+    Scheduled,
+    Queued,
+    Sending,
+    Sent,
+    SoftBounced,
+    Delivered,
+    Opened,
+    Clicked,
+    Bounced,
+    Rejected,
+    Failed,
+    Canceled,
+    Complained,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `scheduled`.
+pub fn EmailStatus.as_str(value: EmailStatus) -> str {
+    match value {
+        .Scheduled => "scheduled",
+        .Queued => "queued",
+        .Sending => "sending",
+        .Sent => "sent",
+        .SoftBounced => "soft_bounced",
+        .Delivered => "delivered",
+        .Opened => "opened",
+        .Clicked => "clicked",
+        .Bounced => "bounced",
+        .Rejected => "rejected",
+        .Failed => "failed",
+        .Canceled => "canceled",
+        .Complained => "complained",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for EmailStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> EmailStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> EmailStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "scheduled" => .Scheduled,
+            "queued" => .Queued,
+            "sending" => .Sending,
+            "sent" => .Sent,
+            "soft_bounced" => .SoftBounced,
+            "delivered" => .Delivered,
+            "opened" => .Opened,
+            "clicked" => .Clicked,
+            "bounced" => .Bounced,
+            "rejected" => .Rejected,
+            "failed" => .Failed,
+            "canceled" => .Canceled,
+            "complained" => .Complained,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> EmailStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "EmailStatus", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum EmailSource {
+    Api,
+    Smtp,
+    Dashboard,
+    Mcp,
+    Campaign,
+    Automation,
+    Forward,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `api`.
+pub fn EmailSource.as_str(value: EmailSource) -> str {
+    match value {
+        .Api => "api",
+        .Smtp => "smtp",
+        .Dashboard => "dashboard",
+        .Mcp => "mcp",
+        .Campaign => "campaign",
+        .Automation => "automation",
+        .Forward => "forward",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for EmailSource {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> EmailSource fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> EmailSource fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "api" => .Api,
+            "smtp" => .Smtp,
+            "dashboard" => .Dashboard,
+            "mcp" => .Mcp,
+            "campaign" => .Campaign,
+            "automation" => .Automation,
+            "forward" => .Forward,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> EmailSource fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "EmailSource", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct ListEmails {
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub status: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub status_op: Option<EmailStatusOp> = .None,
+    @std.Json(omit_empty: true)
+    pub source: Option<EmailSource> = .None,
+
+    @std.Json(omit_empty: true)
+    pub sent_after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub sent_before: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub sort: Option<EmailSort> = .None,
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum EmailStatusOp {
+    Is,
+    Not,
+}
+
+/// The API name of the value, such as `is`.
+pub fn EmailStatusOp.as_str(value: EmailStatusOp) -> str {
+    match value {
+        .Is => "is",
+        .Not => "not",
+    }
+}
+
+impl std.Json for EmailStatusOp {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> EmailStatusOp fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> EmailStatusOp fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "is" => .Is,
+            "not" => .Not,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "EmailStatusOp", found: .Str },
+        }
+    }
+    fn absent() -> EmailStatusOp fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "EmailStatusOp", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum EmailSort {
+    Sent,
+    To,
+}
+
+/// The API name of the value, such as `sent`.
+pub fn EmailSort.as_str(value: EmailSort) -> str {
+    match value {
+        .Sent => "sent",
+        .To => "to",
+    }
+}
+
+impl std.Json for EmailSort {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> EmailSort fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> EmailSort fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "sent" => .Sent,
+            "to" => .To,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "EmailSort", found: .Str },
+        }
+    }
+    fn absent() -> EmailSort fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "EmailSort", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct EmailPage {
+    pub data: Vec<Email>,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct RescheduledEmail {
+    pub id: str,
+    pub scheduled_at: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct CanceledEmail {
+    pub id: str,
+    pub status: EmailStatus,
+}
+
+@derive(std.Json, std.Eq)
+pub struct AttachmentList {
+    pub data: Vec<Attachment>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Attachment {
+    pub id: str,
+    pub filename: str,
+    pub content_type: str,
+    pub size: i32,
+    pub content_id: Option<str>,
+    pub content_disposition: str,
+
+    pub deleted_at: Option<str>,
+    pub download_url: Option<str>,
+    pub expires_at: Option<str>,
+}
+
+/// The events of an email.
+@derive(std.Json, std.Eq)
+pub struct EmailEventList {
+    /// The events of the email, oldest first.
+    pub data: Vec<EmailEvent>,
+}
+
+/// One event of an email, such as a delivery, an open or a click.
+@derive(std.Json, std.Eq)
+pub struct EmailEvent {
+    /// The event id.
+    pub event_id: str,
+    /// What occurred: `sent`, `delivered`, `delayed`, `opened`, `clicked`, `bounced`,
+    /// `soft_bounced`, `complained`, `rejected`, `failed` or `unsubscribed`.
+    @std.Json(rename: "type")
+    pub kind: str,
+    /// The recipient address of the event.
+    pub recipient: str,
+    /// When the event occurred.
+    pub occurred_at: str,
+
+    /// The user agent of an open or a click. Empty for other events.
+    pub user_agent: str,
+    /// The IP address of an open or a click. Empty for other events.
+    pub ip_address: str,
+    /// The email client, such as `Gmail`. Empty when it is not known.
+    pub client: str,
+    /// The browser, such as `Chrome`. Empty when it is not known.
+    pub browser: str,
+    /// The operating system, such as `macOS`. Empty when it is not known.
+    pub os: str,
+    /// The device type, such as `desktop` or `mobile`. Empty when it is not known.
+    pub device_type: str,
+    /// The device name. Empty when it is not known.
+    pub device: str,
+
+    /// The ISO country code of the IP address. Empty when it is not known.
+    pub country_code: str,
+    /// The country of the IP address. Empty when it is not known.
+    pub country: str,
+    /// The region of the IP address. Empty when it is not known.
+    @std.Json(rename: "region")
+    pub r#region: str,
+    /// The city of the IP address. Empty when it is not known.
+    pub city: str,
+    /// The latitude of the IP address. `.None` when it is not known.
+    pub latitude: Option<f64>,
+    /// The longitude of the IP address. `.None` when it is not known.
+    pub longitude: Option<f64>,
+
+    /// The link of a click. Empty for other events.
+    pub link: str,
+    /// The bounce type from the mail server, such as `Permanent`. Empty for other
+    /// events.
+    pub bounce_type: str,
+    /// The bounce subtype from the mail server, such as `General`. Empty for other
+    /// events.
+    pub bounce_sub: str,
+    /// The SMTP response of the receiving server for a delivery. Empty for other
+    /// events.
+    pub smtp_response: str,
+    /// The IP address of the receiving server for a delivery. Empty for other events.
+    pub remote_mta_ip: str,
+    /// How long the delivery took, in milliseconds. `0` for other events.
+    pub processing_time_ms: u64,
+    /// The diagnostic code of the receiving server for a bounce. Empty for other
+    /// events.
+    pub diagnostic_code: str,
+    /// Why the send failed. Empty for other events.
+    pub error_message: str,
+}

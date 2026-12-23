@@ -1,0 +1,498 @@
+namespace inboxjot
+
+/// The API keys of the workspace. Get it with `Client.api_keys`.
+///
+/// Only a `Full` API key can create, roll or delete an API key.
+pub struct ApiKeys {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// The API keys of the workspace.
+pub fn Client.api_keys(client: Client) -> ApiKeys {
+    ApiKeys { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn ApiKeys.with_idempotency_key(move api: ApiKeys, key: str) -> ApiKeys {
+    ApiKeys { key: .Some(key.clone()), ..api }
+}
+
+/// Lists the API keys of the workspace.
+pub fn ApiKeys.list(api: ApiKeys, params: ListApiKeys = ListApiKeys {}) -> ApiKeyPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "api-keys"], Call { query: encode_query(params) })?
+}
+
+/// Creates an API key. Only this response holds the secret part of the key.
+///
+/// This call sends no `Idempotency-Key` header, because the response holds a
+/// secret.
+pub fn ApiKeys.create(api: ApiKeys, key: CreateApiKey) -> CreatedApiKey
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(key)) }
+    send_request(api.client, .Post, ["v1", "api-keys"], call)?
+}
+
+/// Gets an API key with its use in the last 30 days.
+pub fn ApiKeys.get(api: ApiKeys, key_id: str) -> ApiKeyDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "api-keys", key_id.clone()])?
+}
+
+/// Replaces the secret of an API key. Only this response holds the new secret
+/// part of the key.
+///
+/// This call sends no `Idempotency-Key` header, because the response holds a
+/// secret.
+pub fn ApiKeys.roll(api: ApiKeys, key_id: str, roll: RollApiKey = RollApiKey {}) -> RolledApiKey
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(roll)) }
+    send_request(api.client, .Post, ["v1", "api-keys", key_id.clone(), "roll"], call)?
+}
+
+/// Deletes an API key. Requests with it fail at once.
+pub fn ApiKeys.delete(api: ApiKeys, key_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "api-keys", key_id.clone()], call)?
+}
+
+/// The API key that `ApiKeys.create` creates.
+@derive(std.Json, std.Eq)
+pub struct CreateApiKey {
+    /// The key name, 1 to 100 characters.
+    pub name: str,
+    /// What the key can do. The API default is `Full`.
+    @std.Json(omit_empty: true)
+    pub permission: Option<ApiKeyPermission> = .None,
+    /// What a `Custom` key can do. A write scope includes the read scope of the
+    /// same resource. A custom key needs at least one scope.
+    @std.Json(omit_empty: true)
+    pub scopes: Option<Vec<ApiKeyScope>> = .None,
+    /// The events a `Tracking` key can send, up to 50. An empty list allows any
+    /// event.
+    @std.Json(omit_empty: true)
+    pub allowed_events: Option<Vec<str>> = .None,
+    /// A domain to limit the key to. The key can then send only from this domain.
+    @std.Json(omit_empty: true)
+    pub domain_id: Option<str> = .None,
+    /// When the key stops working: `never`, `30d`, `90d` or `1y`. The API default
+    /// is `never`.
+    @std.Json(omit_empty: true)
+    pub expires_in: Option<str> = .None,
+    /// The IP addresses that can use the key, up to 50. An empty list lets every
+    /// address use it.
+    @std.Json(omit_empty: true)
+    pub ip_allowlist: Option<Vec<str>> = .None,
+}
+
+/// The options of `ApiKeys.roll`.
+@derive(std.Json, std.Eq)
+pub struct RollApiKey {
+    /// When the old key stops working: `now`, `1h` or `24h`. The API default is
+    /// `now`.
+    @std.Json(omit_empty: true)
+    pub old_key_expires_in: Option<str> = .None,
+}
+
+/// The filter and the page of `ApiKeys.list`.
+@derive(std.Json, std.Eq)
+pub struct ListApiKeys {
+    /// Text to find in the key name, up to 200 characters.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+
+    /// A `next_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    /// A `prev_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    /// How many keys to return, from 1 to 100. The API default is 50.
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+/// Whether an API key works.
+@derive(Copy, std.Eq, std.Show)
+pub enum ApiKeyStatus {
+    /// The key works.
+    Active,
+    /// The key does not work.
+    Inactive,
+    /// A status this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `active`.
+pub fn ApiKeyStatus.as_str(value: ApiKeyStatus) -> str {
+    match value {
+        .Active => "active",
+        .Inactive => "inactive",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for ApiKeyStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> ApiKeyStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> ApiKeyStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "active" => .Active,
+            "inactive" => .Inactive,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> ApiKeyStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "ApiKeyStatus", found: .Missing }
+    }
+}
+
+/// What an API key can do.
+@derive(Copy, std.Eq, std.Show)
+pub enum ApiKeyPermission {
+    /// Every API call.
+    Full,
+    /// Only sending email.
+    Sending,
+    /// Only tracking events.
+    Tracking,
+    /// Only what the `scopes` of the key allow.
+    Custom,
+    /// A permission this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `full`.
+pub fn ApiKeyPermission.as_str(value: ApiKeyPermission) -> str {
+    match value {
+        .Full => "full",
+        .Sending => "sending",
+        .Tracking => "tracking",
+        .Custom => "custom",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for ApiKeyPermission {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> ApiKeyPermission fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> ApiKeyPermission fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "full" => .Full,
+            "sending" => .Sending,
+            "tracking" => .Tracking,
+            "custom" => .Custom,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> ApiKeyPermission fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "ApiKeyPermission", found: .Missing }
+    }
+}
+
+/// One thing a `Custom` API key can do.
+@derive(Copy, std.Eq, std.Show)
+pub enum ApiKeyScope {
+    /// `emails:read`.
+    EmailsRead,
+    /// `emails:write`.
+    EmailsWrite,
+    /// `inbound:read`.
+    InboundRead,
+    /// `inbound:write`.
+    InboundWrite,
+    /// `contacts:read`.
+    ContactsRead,
+    /// `contacts:write`.
+    ContactsWrite,
+    /// `campaigns:read`.
+    CampaignsRead,
+    /// `campaigns:write`.
+    CampaignsWrite,
+    /// `automations:read`.
+    AutomationsRead,
+    /// `automations:write`.
+    AutomationsWrite,
+    /// `templates:read`.
+    TemplatesRead,
+    /// `templates:write`.
+    TemplatesWrite,
+    /// `domains:read`.
+    DomainsRead,
+    /// `domains:write`.
+    DomainsWrite,
+    /// `webhooks:read`.
+    WebhooksRead,
+    /// `webhooks:write`.
+    WebhooksWrite,
+    /// `settings:read`.
+    SettingsRead,
+    /// `settings:write`.
+    SettingsWrite,
+    /// `api_keys:read`.
+    ApiKeysRead,
+    /// `api_keys:write`.
+    ApiKeysWrite,
+    /// A scope this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `emails:read`.
+pub fn ApiKeyScope.as_str(value: ApiKeyScope) -> str {
+    match value {
+        .EmailsRead => "emails:read",
+        .EmailsWrite => "emails:write",
+        .InboundRead => "inbound:read",
+        .InboundWrite => "inbound:write",
+        .ContactsRead => "contacts:read",
+        .ContactsWrite => "contacts:write",
+        .CampaignsRead => "campaigns:read",
+        .CampaignsWrite => "campaigns:write",
+        .AutomationsRead => "automations:read",
+        .AutomationsWrite => "automations:write",
+        .TemplatesRead => "templates:read",
+        .TemplatesWrite => "templates:write",
+        .DomainsRead => "domains:read",
+        .DomainsWrite => "domains:write",
+        .WebhooksRead => "webhooks:read",
+        .WebhooksWrite => "webhooks:write",
+        .SettingsRead => "settings:read",
+        .SettingsWrite => "settings:write",
+        .ApiKeysRead => "api_keys:read",
+        .ApiKeysWrite => "api_keys:write",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for ApiKeyScope {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> ApiKeyScope fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> ApiKeyScope fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "emails:read" => .EmailsRead,
+            "emails:write" => .EmailsWrite,
+            "inbound:read" => .InboundRead,
+            "inbound:write" => .InboundWrite,
+            "contacts:read" => .ContactsRead,
+            "contacts:write" => .ContactsWrite,
+            "campaigns:read" => .CampaignsRead,
+            "campaigns:write" => .CampaignsWrite,
+            "automations:read" => .AutomationsRead,
+            "automations:write" => .AutomationsWrite,
+            "templates:read" => .TemplatesRead,
+            "templates:write" => .TemplatesWrite,
+            "domains:read" => .DomainsRead,
+            "domains:write" => .DomainsWrite,
+            "webhooks:read" => .WebhooksRead,
+            "webhooks:write" => .WebhooksWrite,
+            "settings:read" => .SettingsRead,
+            "settings:write" => .SettingsWrite,
+            "api_keys:read" => .ApiKeysRead,
+            "api_keys:write" => .ApiKeysWrite,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> ApiKeyScope fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "ApiKeyScope", found: .Missing }
+    }
+}
+
+/// An API key in a list.
+@derive(std.Json, std.Eq)
+pub struct ApiKeyListItem {
+    /// The key id.
+    pub id: str,
+    /// The key name.
+    pub name: str,
+
+    /// Whether the key works.
+    pub status: ApiKeyStatus,
+    /// What the key can do.
+    pub permission: ApiKeyPermission,
+    /// What a `Custom` key can do. Empty for every other key.
+    pub scopes: Vec<ApiKeyScope>,
+    /// The domain the key is limited to.
+    pub domain_id: Option<str>,
+    /// The name of the domain the key is limited to.
+    pub domain_name: Option<str>,
+
+    /// When the key stops working.
+    pub expires_at: Option<str>,
+    /// When the key was last used.
+    pub last_used_at: Option<str>,
+    /// When the key was created.
+    pub created_at: str,
+}
+
+/// A page of API keys.
+@derive(std.Json, std.Eq)
+pub struct ApiKeyPage {
+    /// The keys on this page.
+    pub data: Vec<ApiKeyListItem>,
+    /// How many keys match, across every page.
+    pub total: u64,
+    /// Send it as `after` for the next page. `.None` on the last page.
+    pub next_cursor: Option<str>,
+    /// Send it as `before` for the page before. `.None` on the first page.
+    pub prev_cursor: Option<str>,
+}
+
+/// An API key with its use in the last 30 days.
+@derive(std.Json, std.Eq)
+pub struct ApiKeyDetail {
+    /// The key id.
+    pub id: str,
+    /// The key name.
+    pub name: str,
+    /// The name of the user who created the key.
+    pub creator_name: Option<str>,
+
+    /// Whether the key works.
+    pub status: ApiKeyStatus,
+    /// What the key can do.
+    pub permission: ApiKeyPermission,
+    /// What a `Custom` key can do. Empty for every other key.
+    pub scopes: Vec<ApiKeyScope>,
+    /// The domain the key is limited to.
+    pub domain_id: Option<str>,
+    /// The name of the domain the key is limited to.
+    pub domain_name: Option<str>,
+    /// The IP addresses that can use the key. An empty list lets every address use it.
+    pub ip_allowlist: Vec<str>,
+    /// The events a `Tracking` key can send. An empty list allows any event.
+    pub allowed_events: Vec<str>,
+    /// How many requests per second the key can make.
+    pub requests_per_second: i32,
+
+    /// When the key stops working.
+    pub expires_at: Option<str>,
+    /// When the old key stops working after a roll.
+    pub previous_expires_at: Option<str>,
+
+    /// Emails sent with the key in the last 30 days.
+    pub sent_last_30_days: i32,
+    /// Emails sent with the key and delivered in the last 30 days.
+    pub delivered_last_30_days: i32,
+    /// Emails sent with the key that bounced in the last 30 days.
+    pub bounced_last_30_days: i32,
+    /// Requests made with the key in the last 30 days.
+    pub requests_last_30_days: u64,
+    /// Requests made with the key that failed in the last 30 days.
+    pub errors_last_30_days: u64,
+
+    /// The latest emails sent with the key.
+    pub recent_emails: Vec<ApiKeyRecentEmail>,
+    /// The latest requests made with the key.
+    pub recent_requests: Vec<ApiKeyRecentRequest>,
+
+    /// When the key was last used.
+    pub last_used_at: Option<str>,
+    /// When the key was created.
+    pub created_at: str,
+}
+
+/// A new API key, with its secret.
+@derive(std.Json, std.Eq)
+pub struct CreatedApiKey {
+    /// The key id.
+    pub id: str,
+    /// The workspace the key belongs to.
+    pub workspace_id: str,
+    /// The user who created the key.
+    pub creator_id: str,
+    /// The key name.
+    pub name: str,
+    /// The full key. Only this response holds it, so store it now.
+    pub token: str,
+    /// The secret your server signs user tokens with, for a `Tracking` key. Only
+    /// this response holds it, so store it now.
+    pub signing_secret: Option<str>,
+
+    /// Whether the key works.
+    pub status: ApiKeyStatus,
+    /// What the key can do.
+    pub permission: ApiKeyPermission,
+    /// What a `Custom` key can do. Empty for every other key.
+    pub scopes: Vec<ApiKeyScope>,
+    /// The domain the key is limited to.
+    pub domain_id: Option<str>,
+    /// The IP addresses that can use the key. An empty list lets every address use it.
+    pub ip_allowlist: Vec<str>,
+    /// The events a `Tracking` key can send. An empty list allows any event.
+    pub allowed_events: Vec<str>,
+
+    /// When the key stops working.
+    pub expires_at: Option<str>,
+    /// When the key before a roll stops working. `.None` for a new key.
+    pub previous_expires_at: Option<str>,
+
+    /// When the key was last used.
+    pub last_used_at: Option<str>,
+    /// When the key was created.
+    pub created_at: str,
+    /// When the key last changed.
+    pub updated_at: str,
+}
+
+/// An API key after a roll, with its new secret.
+@derive(std.Json, std.Eq)
+pub struct RolledApiKey {
+    /// The key id. It does not change.
+    pub id: str,
+    /// The key name.
+    pub name: str,
+    /// The full new key. Only this response holds it, so store it now.
+    pub token: str,
+    /// The secret your server signs user tokens with, for a `Tracking` key. Only
+    /// this response holds it, so store it now.
+    pub signing_secret: Option<str>,
+    /// When the old key stops working. `.None` when it stopped at once.
+    pub previous_expires_at: Option<str>,
+}
+
+/// An email sent with an API key.
+@derive(std.Json, std.Eq)
+pub struct ApiKeyRecentEmail {
+    /// The email id.
+    pub id: str,
+    /// The recipients.
+    pub to: Vec<str>,
+    /// The subject.
+    pub subject: str,
+    /// The latest status of the email.
+    pub status: EmailStatus,
+    /// When the email was sent.
+    pub created_at: str,
+}
+
+/// A request made with an API key.
+@derive(std.Json, std.Eq)
+pub struct ApiKeyRecentRequest {
+    /// The request id.
+    pub request_id: str,
+    /// The HTTP method.
+    pub method: str,
+    /// The request path.
+    pub path: str,
+    /// The HTTP status of the answer.
+    pub status: i32,
+    /// How long the request took, in milliseconds.
+    pub duration_ms: i32,
+    /// The address the request came from.
+    pub ip_address: str,
+    /// When the request was made.
+    pub occurred_at: str,
+}

@@ -1,0 +1,489 @@
+namespace inboxjot
+
+/// The people who get your email. Get it with `Client.contacts`.
+pub struct Contacts {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// The people who get your email.
+pub fn Client.contacts(client: Client) -> Contacts {
+    Contacts { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Contacts.with_idempotency_key(move api: Contacts, key: str) -> Contacts {
+    Contacts { key: .Some(key.clone()), ..api }
+}
+
+pub fn Contacts.create(api: Contacts, contact: CreateContact) -> SavedContact
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(contact)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "contacts"], call)?
+}
+
+pub fn Contacts.list(api: Contacts, params: ListContacts = ListContacts {}) -> ContactListPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "contacts"], Call { query: encode_query(params) })?
+}
+
+pub fn Contacts.get(api: Contacts, contact_id_or_email: str) -> Contact
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "contacts", contact_id_or_email.clone()])?
+}
+
+pub fn Contacts.update(api: Contacts, contact_id_or_email: str, contact: UpdateContact) -> Contact
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(contact)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "contacts", contact_id_or_email.clone()], call)?
+}
+
+pub fn Contacts.delete(api: Contacts, contact_id_or_email: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "contacts", contact_id_or_email.clone()], call)?
+}
+
+/// Lists the events of a contact, newest first.
+pub fn Contacts.list_events(api: Contacts, contact_id_or_email: str, params: ListContactEvents = ListContactEvents {}) -> ContactEventPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: encode_query(params) }
+    send_request(api.client, .Get, ["v1", "contacts", contact_id_or_email.clone(), "events"], call)?
+}
+
+pub fn Contacts.erase(api: Contacts, erasure: EraseContact) -> QueuedErasure
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(erasure)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "contacts", "erase"], call)?
+}
+
+@derive(std.Json, std.Eq)
+pub struct CreateContact {
+    pub email: str,
+    @std.Json(omit_empty: true)
+    pub user_id: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub first_name: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub last_name: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub language: Option<str> = .None,
+    /// A time zone name, such as `America/New_York`. Automations use it to wait for a
+    /// time of day.
+    @std.Json(omit_empty: true)
+    pub timezone: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub notes: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub properties: Option<Map<str, std.json.Value>> = .None,
+
+    @std.Json(omit_empty: true)
+    pub subscribed: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub segment_ids: Option<Vec<str>> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct UpdateContact {
+    @std.Json(omit_empty: true)
+    pub user_id: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub first_name: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub last_name: Option<Option<str>> = .None,
+
+    @std.Json(omit_empty: true)
+    pub language: Option<str> = .None,
+    /// A time zone name, such as `America/New_York`. Automations use it to wait for a
+    /// time of day.
+    @std.Json(omit_empty: true)
+    pub timezone: Option<Option<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub notes: Option<Option<str>> = .None,
+
+    @std.Json(omit_empty: true)
+    pub properties: Option<Map<str, std.json.Value>> = .None,
+
+    @std.Json(omit_empty: true)
+    pub subscribed: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub segment_ids: Option<Vec<str>> = .None,
+
+    @std.Json(omit_empty: true)
+    pub topics: Option<Vec<TopicChoice>> = .None,
+    @std.Json(omit_empty: true)
+    pub brands: Option<Vec<BrandChoice>> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TopicChoice {
+    pub id: str,
+    pub status: TopicStatus,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum TopicStatus {
+    Subscribed,
+    Unsubscribed,
+}
+
+/// The API name of the value, such as `subscribed`.
+pub fn TopicStatus.as_str(value: TopicStatus) -> str {
+    match value {
+        .Subscribed => "subscribed",
+        .Unsubscribed => "unsubscribed",
+    }
+}
+
+impl std.Json for TopicStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> TopicStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> TopicStatus fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "subscribed" => .Subscribed,
+            "unsubscribed" => .Unsubscribed,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "TopicStatus", found: .Str },
+        }
+    }
+    fn absent() -> TopicStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "TopicStatus", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct BrandChoice {
+    pub id: str,
+    pub status: BrandStatus,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum BrandStatus {
+    Subscribed,
+    Unsubscribed,
+}
+
+/// The API name of the value, such as `subscribed`.
+pub fn BrandStatus.as_str(value: BrandStatus) -> str {
+    match value {
+        .Subscribed => "subscribed",
+        .Unsubscribed => "unsubscribed",
+    }
+}
+
+impl std.Json for BrandStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> BrandStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> BrandStatus fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "subscribed" => .Subscribed,
+            "unsubscribed" => .Unsubscribed,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "BrandStatus", found: .Str },
+        }
+    }
+    fn absent() -> BrandStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "BrandStatus", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct SavedContact {
+    pub id: str,
+    pub email: str,
+    @std.Json(omit_empty: true)
+    pub user_id: Option<str> = .None,
+    pub first_name: Option<str>,
+    pub last_name: Option<str>,
+
+    pub status: ContactStatus,
+    pub language: str,
+    /// The time zone name, such as `America/New_York`.
+    pub timezone: Option<str>,
+    pub properties: Map<str, std.json.Value>,
+
+    pub segments: Vec<SegmentRef>,
+    pub topics: Vec<ContactTopic>,
+    @std.Json(omit_empty: true)
+    pub brands: Vec<ContactBrand> = [],
+
+    pub created_at: str,
+    pub updated_at: str,
+    pub created: bool,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Contact {
+    pub id: str,
+    pub email: str,
+    @std.Json(omit_empty: true)
+    pub user_id: Option<str> = .None,
+    pub first_name: Option<str>,
+    pub last_name: Option<str>,
+
+    pub status: ContactStatus,
+    pub language: str,
+    /// The time zone name, such as `America/New_York`.
+    pub timezone: Option<str>,
+    pub properties: Map<str, std.json.Value>,
+
+    pub segments: Vec<SegmentRef>,
+    pub topics: Vec<ContactTopic>,
+    @std.Json(omit_empty: true)
+    pub brands: Vec<ContactBrand> = [],
+
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SegmentRef {
+    pub id: str,
+    pub name: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct ContactTopic {
+    pub id: str,
+    pub name: str,
+    pub status: Option<ContactStatus>,
+    pub subscribed: bool,
+}
+
+@derive(std.Json, std.Eq)
+pub struct ContactBrand {
+    pub id: str,
+    pub name: str,
+    pub status: ContactStatus,
+    pub paused_until: Option<str>,
+    pub unsubscribed_at: Option<str>,
+    pub unsubscribe_source: Option<str>,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ContactStatus {
+    Subscribed,
+    Pending,
+    NotSubscribed,
+    Unsubscribed,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `subscribed`.
+pub fn ContactStatus.as_str(value: ContactStatus) -> str {
+    match value {
+        .Subscribed => "subscribed",
+        .Pending => "pending",
+        .NotSubscribed => "not_subscribed",
+        .Unsubscribed => "unsubscribed",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for ContactStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> ContactStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> ContactStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "subscribed" => .Subscribed,
+            "pending" => .Pending,
+            "not_subscribed" => .NotSubscribed,
+            "unsubscribed" => .Unsubscribed,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> ContactStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "ContactStatus", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct EraseContact {
+    pub email: str,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ErasureStatus {
+    Queued,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `queued`.
+pub fn ErasureStatus.as_str(value: ErasureStatus) -> str {
+    match value {
+        .Queued => "queued",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for ErasureStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> ErasureStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> ErasureStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "queued" => .Queued,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> ErasureStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "ErasureStatus", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct QueuedErasure {
+    pub status: ErasureStatus,
+}
+
+@derive(std.Json, std.Eq)
+pub struct ListContacts {
+    @std.Json(omit_empty: true)
+    pub sort: Option<ContactSort> = .None,
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    @std.Json(omit_empty: true)
+    pub status: Option<ContactStatus> = .None,
+    @std.Json(omit_empty: true)
+    pub segment_id: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum ContactSort {
+    Added,
+    Contact,
+    LastActivity,
+}
+
+/// The API name of the value, such as `added`.
+pub fn ContactSort.as_str(value: ContactSort) -> str {
+    match value {
+        .Added => "added",
+        .Contact => "contact",
+        .LastActivity => "last_activity",
+    }
+}
+
+impl std.Json for ContactSort {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> ContactSort fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> ContactSort fails { std.json.Bad } {
+        let start = at
+        match std.json.get_str(bytes, mut at)? {
+            "added" => .Added,
+            "contact" => .Contact,
+            "last_activity" => .LastActivity,
+            _ => fail std.json.Bad { at: start, field: .None, expected: "ContactSort", found: .Str },
+        }
+    }
+    fn absent() -> ContactSort fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "ContactSort", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct ContactListPage {
+    pub data: Vec<ContactListItem>,
+    pub total: u64,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct ContactListItem {
+    pub id: str,
+    pub email: str,
+    pub first_name: Option<str>,
+    pub last_name: Option<str>,
+
+    pub status: ContactStatus,
+    pub is_suppressed: bool,
+    pub properties: Map<str, std.json.Value>,
+
+    pub segments: Vec<SegmentRef>,
+    pub last_activity: Option<LastActivity>,
+    pub created_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct LastActivity {
+    @std.Json(rename: "type")
+    pub kind: str,
+    pub at: str,
+}
+
+/// The filter and the page of `Contacts.list_events`.
+@derive(std.Json, std.Eq)
+pub struct ListContactEvents {
+    /// Keeps only events with this name.
+    @std.Json(omit_empty: true)
+    pub event: Option<str> = .None,
+
+    /// A `next_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    /// A `prev_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    /// How many events to return, from 1 to 100. The API default is 50.
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+/// An event of a contact.
+@derive(std.Json, std.Eq)
+pub struct ContactEvent {
+    /// The event id.
+    pub id: str,
+    /// The event name.
+    pub event: str,
+    /// The event properties.
+    pub properties: Map<str, std.json.Value>,
+    /// `api` for an event from your server, `client` for one from a browser with a
+    /// tracking key, `automation` for one a track event step recorded.
+    pub source: str,
+    /// When the event happened.
+    pub occurred_at: str,
+}
+
+/// A page of contact events.
+@derive(std.Json, std.Eq)
+pub struct ContactEventPage {
+    /// The events on this page, newest first.
+    pub data: Vec<ContactEvent>,
+    /// Send it as `after` for the next page. `.None` on the last page.
+    pub next_cursor: Option<str>,
+    /// Send it as `before` for the page before. `.None` on the first page.
+    pub prev_cursor: Option<str>,
+}

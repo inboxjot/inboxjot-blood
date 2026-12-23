@@ -1,0 +1,463 @@
+namespace inboxjot
+
+/// Addresses that receive mail. Get it with `Client.inboxes`.
+pub struct Inboxes {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// Addresses that receive mail.
+pub fn Client.inboxes(client: Client) -> Inboxes {
+    Inboxes { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Inboxes.with_idempotency_key(move api: Inboxes, key: str) -> Inboxes {
+    Inboxes { key: .Some(key.clone()), ..api }
+}
+
+/// Lists the inboxes of the workspace.
+pub fn Inboxes.list(api: Inboxes, params: ListInboxes = ListInboxes {}) -> InboxPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "inboxes"], Call { query: encode_query(params) })?
+}
+
+/// Creates an inbox. A `forward` inbox waits until someone at `forward_to` confirms.
+pub fn Inboxes.create(api: Inboxes, inbox: CreateInbox) -> Inbox
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(inbox)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "inboxes"], call)?
+}
+
+/// Gets an inbox.
+pub fn Inboxes.get(api: Inboxes, inbox_id: str) -> Inbox
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "inboxes", inbox_id.clone()])?
+}
+
+/// Changes an inbox. Set `paused` to stop or start delivery.
+pub fn Inboxes.update(api: Inboxes, inbox_id: str, inbox: UpdateInbox) -> Inbox
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(inbox)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "inboxes", inbox_id.clone()], call)?
+}
+
+/// Deletes an inbox and its messages.
+pub fn Inboxes.delete(api: Inboxes, inbox_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "inboxes", inbox_id.clone()], call)?
+}
+
+/// Sends a test message to an inbox.
+pub fn Inboxes.send_test(api: Inboxes, inbox_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "inboxes", inbox_id.clone(), "test"], call)?
+}
+
+/// Sends the confirmation link of a `forward` inbox again.
+pub fn Inboxes.resend_forwarding_link(api: Inboxes, inbox_id: str) -> Inbox
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "inboxes", inbox_id.clone(), "forwarding", "resend"], call)?
+}
+
+/// Gets the daily counts of received mail.
+pub fn Inboxes.stats(api: Inboxes, params: GetInboundStats) -> InboundStatsReport
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { query: encode_query(params) }
+    send_request(api.client, .Get, ["v1", "inbound", "stats"], call)?
+}
+
+/// The filter and the page of `Inboxes.list`.
+@derive(std.Json, std.Eq)
+pub struct ListInboxes {
+    /// Text to find in the inbox name or address.
+    @std.Json(omit_empty: true)
+    pub search: Option<str> = .None,
+
+    /// A `next_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    /// A `prev_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    /// How many inboxes to return, from 1 to 100. The API default is 50.
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+/// The new inbox of `Inboxes.create`. Start from `CreateInbox.new`.
+@derive(std.Json, std.Eq)
+pub struct CreateInbox {
+    /// The inbox name, 1 to 100 characters.
+    pub name: str,
+    /// The part before the @, or `*` to catch every address on the host.
+    pub local_part: str,
+    /// Where each message goes.
+    pub destination: InboxDestination,
+
+    /// A receiving domain of the workspace. `.None` uses the shared address.
+    @std.Json(omit_empty: true)
+    pub domain_id: Option<str> = .None,
+    /// The webhook of a `webhook` inbox.
+    @std.Json(omit_empty: true)
+    pub webhook_endpoint_id: Option<str> = .None,
+    /// The address a `forward` inbox sends mail to.
+    @std.Json(omit_empty: true)
+    pub forward_to: Option<str> = .None,
+}
+
+/// The changes of `Inboxes.update`. `.None` keeps a field, and `.Some(.None)` clears it.
+@derive(std.Json, std.Eq)
+pub struct UpdateInbox {
+    /// The inbox name, 1 to 100 characters.
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
+    /// The part before the @, or `*` to catch every address on the host.
+    @std.Json(omit_empty: true)
+    pub local_part: Option<str> = .None,
+    /// A receiving domain of the workspace. `.Some(.None)` moves to the shared address.
+    @std.Json(omit_empty: true)
+    pub domain_id: Option<Option<str>> = .None,
+
+    /// Where each message goes.
+    @std.Json(omit_empty: true)
+    pub destination: Option<InboxDestination> = .None,
+    /// The webhook of a `webhook` inbox.
+    @std.Json(omit_empty: true)
+    pub webhook_endpoint_id: Option<Option<str>> = .None,
+    /// The address a `forward` inbox sends mail to. A new address gets a new link.
+    @std.Json(omit_empty: true)
+    pub forward_to: Option<Option<str>> = .None,
+
+    /// `true` keeps new mail in the inbox. `false` delivers the kept mail.
+    @std.Json(omit_empty: true)
+    pub paused: Option<bool> = .None,
+}
+
+/// Where an inbox sends each message.
+@derive(Copy, std.Eq, std.Show)
+pub enum InboxDestination {
+    /// Posts each message to one webhook.
+    Webhook,
+    /// Stores each message for the API to fetch.
+    Api,
+    /// Sends each message on to another address.
+    Forward,
+    /// A destination this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `webhook`.
+pub fn InboxDestination.as_str(value: InboxDestination) -> str {
+    match value {
+        .Webhook => "webhook",
+        .Api => "api",
+        .Forward => "forward",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for InboxDestination {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> InboxDestination fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> InboxDestination fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "webhook" => .Webhook,
+            "api" => .Api,
+            "forward" => .Forward,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> InboxDestination fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "InboxDestination", found: .Missing }
+    }
+}
+
+/// Whether an inbox receives mail.
+@derive(Copy, std.Eq, std.Show)
+pub enum InboxStatus {
+    /// Receives and delivers mail.
+    Receiving,
+    /// Keeps new mail without delivering it.
+    Paused,
+    /// Waits for the forward to be approved or confirmed.
+    Pending,
+    /// A status this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `receiving`.
+pub fn InboxStatus.as_str(value: InboxStatus) -> str {
+    match value {
+        .Receiving => "receiving",
+        .Paused => "paused",
+        .Pending => "pending",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for InboxStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> InboxStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> InboxStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "receiving" => .Receiving,
+            "paused" => .Paused,
+            "pending" => .Pending,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> InboxStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "InboxStatus", found: .Missing }
+    }
+}
+
+/// Whether the forward address of an inbox is approved and confirmed.
+@derive(Copy, std.Eq, std.Show)
+pub enum InboxForwardStatus {
+    /// An AI tool set the forward, and the member who connected it has not approved it yet.
+    AwaitingApproval,
+    /// Nobody clicked the confirmation link yet.
+    Pending,
+    /// The forward address is confirmed.
+    Confirmed,
+    /// A status this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `awaiting_approval`.
+pub fn InboxForwardStatus.as_str(value: InboxForwardStatus) -> str {
+    match value {
+        .AwaitingApproval => "awaiting_approval",
+        .Pending => "pending",
+        .Confirmed => "confirmed",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for InboxForwardStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> InboxForwardStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> InboxForwardStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "awaiting_approval" => .AwaitingApproval,
+            "pending" => .Pending,
+            "confirmed" => .Confirmed,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> InboxForwardStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "InboxForwardStatus", found: .Missing }
+    }
+}
+
+/// An address that receives mail.
+@derive(std.Json, std.Eq)
+pub struct Inbox {
+    /// The inbox id, such as `inb_…`.
+    pub id: str,
+    /// The inbox name.
+    pub name: str,
+    /// The part before the @, or `*` for every address on the host.
+    pub local_part: str,
+    /// The receiving domain. `.None` for the shared address.
+    pub domain_id: Option<str>,
+    /// The full address, such as `support@inbound.acme.dev`.
+    pub address: str,
+    /// The host after the @.
+    pub host: str,
+
+    /// Where each message goes.
+    pub destination: InboxDestination,
+    /// The webhook of a `webhook` inbox.
+    pub webhook_endpoint: Option<InboxWebhookEndpoint>,
+    /// The address a `forward` inbox sends mail to.
+    pub forward_to: Option<str>,
+    /// Whether the forward address is confirmed. `.None` for other inboxes.
+    pub forward_status: Option<InboxForwardStatus>,
+    /// The member who must approve a forward set by an AI tool. `.None` unless
+    /// `forward_status` is `AwaitingApproval`.
+    pub forward_approver: Option<InboxForwardApprover>,
+
+    /// Whether the inbox receives mail.
+    pub status: InboxStatus,
+    /// When receiving was paused.
+    pub paused_at: Option<str>,
+    /// The member who paused it. `.None` when an API key paused it.
+    pub paused_by: Option<InboxPausedBy>,
+
+    /// Counts over the last 30 days.
+    pub stats: InboxStats,
+    /// When it was created.
+    pub created_at: str,
+    /// When it last changed.
+    pub updated_at: str,
+}
+
+/// The webhook of a `webhook` inbox.
+@derive(std.Json, std.Eq)
+pub struct InboxWebhookEndpoint {
+    /// The webhook id.
+    pub id: str,
+    /// The webhook name. `.None` when the key cannot read webhooks.
+    pub name: Option<str>,
+    /// The URL it posts to. `.None` when the key cannot read webhooks.
+    pub url: Option<str>,
+}
+
+/// The member who must approve a forward set by an AI tool.
+@derive(std.Json, std.Eq)
+pub struct InboxForwardApprover {
+    /// The user id.
+    pub id: str,
+    /// The user name.
+    pub name: str,
+}
+
+/// The member who paused an inbox.
+@derive(std.Json, std.Eq)
+pub struct InboxPausedBy {
+    /// The user id.
+    pub id: str,
+    /// The user name.
+    pub name: str,
+}
+
+/// The counts of an inbox.
+@derive(std.Json, std.Eq)
+pub struct InboxStats {
+    /// Messages received in the last 30 days.
+    pub received: u64,
+    /// Messages whose webhook failed.
+    pub failed: u64,
+    /// Messages held as spam or a virus.
+    pub held: u64,
+    /// When the last message arrived.
+    pub last_message_at: Option<str>,
+    /// Messages received in the last 24 hours.
+    pub received_last_day: u64,
+    /// Messages from the last 24 hours that reached the app.
+    pub delivered_last_day: u64,
+    /// Messages from the last 24 hours held as spam.
+    pub spam_last_day: u64,
+    /// The mean time from receipt to delivery over the last 24 hours, in milliseconds.
+    pub avg_delivery_ms: Option<u64>,
+}
+
+/// A page of inboxes.
+@derive(std.Json, std.Eq)
+pub struct InboxPage {
+    /// The inboxes on this page.
+    pub data: Vec<Inbox>,
+    /// How many inboxes the workspace has, across every page.
+    pub total: u64,
+    /// Send it as `after` for the next page. `.None` on the last page.
+    pub next_cursor: Option<str>,
+    /// Send it as `before` for the page before. `.None` on the first page.
+    pub prev_cursor: Option<str>,
+}
+
+/// The range of `Inboxes.stats`.
+@derive(std.Json, std.Eq)
+pub struct GetInboundStats {
+    /// The first day, as `YYYY-MM-DD`.
+    pub from: str,
+    /// The last day, as `YYYY-MM-DD`. The range is 1 to 400 days.
+    pub to: str,
+
+    /// The IANA time zone of the days. The API default is `UTC`.
+    @std.Json(omit_empty: true)
+    pub tz: Option<str> = .None,
+    /// Counts only the messages that reached this inbox.
+    @std.Json(omit_empty: true)
+    pub inbox_id: Option<str> = .None,
+    /// `true` adds the counts of the period before the range in `previous`.
+    @std.Json(omit_empty: true)
+    pub compare: Option<bool> = .None,
+}
+
+/// The daily counts of received mail.
+@derive(std.Json, std.Eq)
+pub struct InboundStatsReport {
+    /// The first day of the range.
+    pub from: str,
+    /// The last day of the range.
+    pub to: str,
+    /// The time zone of the days.
+    pub tz: str,
+    /// The counts of each day.
+    pub stats: Vec<InboundDailyStat>,
+    /// The totals of the range.
+    pub total: InboundStatTotals,
+    /// The counts of the period before. `.None` unless `compare` is `true`.
+    pub previous: Option<InboundPreviousStats>,
+    /// When the counts were read.
+    pub refreshed_at: str,
+}
+
+/// The counts of one day.
+@derive(std.Json, std.Eq)
+pub struct InboundDailyStat {
+    /// The day, as `YYYY-MM-DD` in the time zone of the report.
+    pub day: str,
+    /// The counts of the day.
+    @std.Json(flatten: true)
+    pub totals: InboundStatTotals,
+}
+
+/// Counts of received mail.
+@derive(std.Json, std.Eq)
+pub struct InboundStatTotals {
+    /// Messages received.
+    pub received: u64,
+    /// Messages that reached the app.
+    pub delivered: u64,
+    /// Messages posted to a webhook.
+    pub webhook: u64,
+    /// Messages stored for the API.
+    pub api: u64,
+    /// Messages forwarded to another address.
+    pub forwarded: u64,
+    /// Messages held as spam.
+    pub spam: u64,
+    /// Messages held for a virus.
+    pub virus: u64,
+    /// Messages that failed DMARC.
+    pub auth_failed: u64,
+    /// Messages whose webhook failed after every retry.
+    pub failed: u64,
+    /// Messages rejected for their size or attachment count.
+    pub rejected: u64,
+    /// Inboxes with at least one message.
+    pub active_inboxes: u64,
+}
+
+/// The counts of the period before the range.
+@derive(std.Json, std.Eq)
+pub struct InboundPreviousStats {
+    /// The first day of the previous period.
+    pub from: str,
+    /// The last day of the previous period.
+    pub to: str,
+    /// The counts of each day.
+    pub stats: Vec<InboundDailyStat>,
+    /// The totals of the previous period.
+    pub total: InboundStatTotals,
+}

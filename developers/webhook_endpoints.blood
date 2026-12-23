@@ -1,0 +1,331 @@
+namespace inboxjot
+
+/// Webhook endpoints. Use `inboxjot.webhooks.verify` to check a delivery. Get it with `Client.webhooks`.
+pub struct Webhooks {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// Webhook endpoints.
+pub fn Client.webhooks(client: Client) -> Webhooks {
+    Webhooks { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn Webhooks.with_idempotency_key(move api: Webhooks, key: str) -> Webhooks {
+    Webhooks { key: .Some(key.clone()), ..api }
+}
+
+pub fn Webhooks.list(api: Webhooks, params: PageParams = PageParams {}) -> WebhookEndpointPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "webhooks"], Call { query: encode_query(params) })?
+}
+
+pub fn Webhooks.create(api: Webhooks, endpoint: CreateWebhookEndpoint) -> CreatedWebhookEndpoint
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(endpoint)) }
+    send_request(api.client, .Post, ["v1", "webhooks"], call)?
+}
+
+pub fn Webhooks.get(api: Webhooks, endpoint_id: str) -> WebhookEndpointDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "webhooks", endpoint_id.clone()])?
+}
+
+pub fn Webhooks.update(api: Webhooks, endpoint_id: str, endpoint: UpdateWebhookEndpoint) -> WebhookEndpoint
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(endpoint)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "webhooks", endpoint_id.clone()], call)?
+}
+
+pub fn Webhooks.delete(api: Webhooks, endpoint_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "webhooks", endpoint_id.clone()], call)?
+}
+
+/// Gets the signing secret of a webhook.
+pub fn Webhooks.get_secret(api: Webhooks, endpoint_id: str) -> WebhookSecret
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "webhooks", endpoint_id.clone(), "secret"])?
+}
+
+/// Replaces the signing secret of a webhook. The old secret stops working at once.
+///
+/// This call sends no `Idempotency-Key` header, because the response holds a
+/// secret.
+pub fn Webhooks.rotate_secret(api: Webhooks, endpoint_id: str) -> WebhookSecret
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Post, ["v1", "webhooks", endpoint_id.clone(), "secret"])?
+}
+
+/// Queues a test event for a webhook. It goes out also when the webhook is
+/// disabled.
+pub fn Webhooks.send_test(api: Webhooks, endpoint_id: str) -> QueuedWebhookDelivery
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "webhooks", endpoint_id.clone(), "test"], call)?
+}
+
+@derive(std.Json, std.Eq)
+pub struct CreateWebhookEndpoint {
+    pub name: str,
+    pub url: str,
+    pub events: Vec<WebhookEventType>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct UpdateWebhookEndpoint {
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub url: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub events: Option<Vec<WebhookEventType>> = .None,
+    @std.Json(omit_empty: true)
+    pub status: Option<EndpointStatus> = .None,
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum WebhookEventType {
+    EmailSent,
+    EmailDelivered,
+    EmailOpened,
+    EmailClicked,
+    EmailBounced,
+    EmailComplained,
+    EmailDeliveryDelayed,
+    EmailRejected,
+    EmailFailed,
+    EmailUnsubscribed,
+    ContactCreated,
+    ContactUpdated,
+    ContactDeleted,
+    /// An inbox received a message.
+    EmailReceived,
+    /// Inboxjot held a received message as spam or a virus.
+    EmailHeld,
+    /// A contact can get marketing email from a brand again.
+    ContactSubscribed,
+    /// A contact stops getting marketing email from a brand.
+    ContactUnsubscribed,
+    /// A contact joins a topic.
+    ContactTopicSubscribed,
+    /// A contact leaves a topic.
+    ContactTopicUnsubscribed,
+    /// A campaign finishes.
+    CampaignSent,
+    /// An address goes on the suppression list.
+    SuppressionCreated,
+    /// An address comes off the suppression list.
+    SuppressionDeleted,
+    /// A domain becomes verified.
+    DomainVerified,
+    /// A domain fails verification.
+    DomainFailed,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `email.sent`.
+pub fn WebhookEventType.as_str(value: WebhookEventType) -> str {
+    match value {
+        .EmailSent => "email.sent",
+        .EmailDelivered => "email.delivered",
+        .EmailOpened => "email.opened",
+        .EmailClicked => "email.clicked",
+        .EmailBounced => "email.bounced",
+        .EmailComplained => "email.complained",
+        .EmailDeliveryDelayed => "email.delivery_delayed",
+        .EmailRejected => "email.rejected",
+        .EmailFailed => "email.failed",
+        .EmailUnsubscribed => "email.unsubscribed",
+        .ContactCreated => "contact.created",
+        .ContactUpdated => "contact.updated",
+        .ContactDeleted => "contact.deleted",
+        .EmailReceived => "email.received",
+        .EmailHeld => "email.held",
+        .ContactSubscribed => "contact.subscribed",
+        .ContactUnsubscribed => "contact.unsubscribed",
+        .ContactTopicSubscribed => "contact.topic.subscribed",
+        .ContactTopicUnsubscribed => "contact.topic.unsubscribed",
+        .CampaignSent => "campaign.sent",
+        .SuppressionCreated => "suppression.created",
+        .SuppressionDeleted => "suppression.deleted",
+        .DomainVerified => "domain.verified",
+        .DomainFailed => "domain.failed",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for WebhookEventType {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> WebhookEventType fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> WebhookEventType fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "email.sent" => .EmailSent,
+            "email.delivered" => .EmailDelivered,
+            "email.opened" => .EmailOpened,
+            "email.clicked" => .EmailClicked,
+            "email.bounced" => .EmailBounced,
+            "email.complained" => .EmailComplained,
+            "email.delivery_delayed" => .EmailDeliveryDelayed,
+            "email.rejected" => .EmailRejected,
+            "email.failed" => .EmailFailed,
+            "email.unsubscribed" => .EmailUnsubscribed,
+            "contact.created" => .ContactCreated,
+            "contact.updated" => .ContactUpdated,
+            "contact.deleted" => .ContactDeleted,
+            "email.received" => .EmailReceived,
+            "email.held" => .EmailHeld,
+            "contact.subscribed" => .ContactSubscribed,
+            "contact.unsubscribed" => .ContactUnsubscribed,
+            "contact.topic.subscribed" => .ContactTopicSubscribed,
+            "contact.topic.unsubscribed" => .ContactTopicUnsubscribed,
+            "campaign.sent" => .CampaignSent,
+            "suppression.created" => .SuppressionCreated,
+            "suppression.deleted" => .SuppressionDeleted,
+            "domain.verified" => .DomainVerified,
+            "domain.failed" => .DomainFailed,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> WebhookEventType fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "WebhookEventType", found: .Missing }
+    }
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum EndpointStatus {
+    Enabled,
+    Disabled,
+    /// A value that this version of the SDK does not know.
+    Unknown,
+}
+
+/// The API name of the value, such as `enabled`.
+pub fn EndpointStatus.as_str(value: EndpointStatus) -> str {
+    match value {
+        .Enabled => "enabled",
+        .Disabled => "disabled",
+        .Unknown => "unknown",
+    }
+}
+
+impl std.Json for EndpointStatus {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, x.as_str()) }
+    fn from_json(bytes: [u8], mut at: u64) -> EndpointStatus fails { std.json.Bad } {
+        std.Json.from_json_at(bytes, mut at, 0)?
+    }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> EndpointStatus fails { std.json.Bad } {
+        match std.json.get_str(bytes, mut at)? {
+            "enabled" => .Enabled,
+            "disabled" => .Disabled,
+            _ => .Unknown,
+        }
+    }
+    fn absent() -> EndpointStatus fails { std.json.Bad } {
+        fail std.json.Bad { at: 0, field: .None, expected: "EndpointStatus", found: .Missing }
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct WebhookEndpoint {
+    pub id: str,
+    pub name: str,
+    pub url: str,
+    pub events: Vec<WebhookEventType>,
+    pub status: EndpointStatus,
+    pub disabled_reason: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct CreatedWebhookEndpoint {
+    pub id: str,
+    pub name: str,
+    pub url: str,
+    pub events: Vec<WebhookEventType>,
+    pub status: EndpointStatus,
+    pub disabled_reason: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+
+    pub secret: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct WebhookEndpointListItem {
+    pub id: str,
+    pub name: str,
+    pub url: str,
+    pub events: Vec<WebhookEventType>,
+    pub status: EndpointStatus,
+    pub disabled_reason: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+
+    pub success_rate: Option<f64>,
+    pub last_delivery_at: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct WebhookEndpointDetail {
+    pub id: str,
+    pub name: str,
+    pub url: str,
+    pub events: Vec<WebhookEventType>,
+    pub status: EndpointStatus,
+    pub disabled_reason: Option<str>,
+    pub created_at: str,
+    pub updated_at: str,
+
+    pub deliveries_24h: i32,
+    pub success_rate: Option<f64>,
+    pub avg_duration_ms: Option<i32>,
+    pub retrying: i32,
+    pub recent_deliveries: Vec<WebhookDelivery>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct WebhookDelivery {
+    pub delivery_id: str,
+    pub event_id: str,
+    pub event_type: str,
+    pub endpoint_id: str,
+    pub email_id: str,
+
+    pub status: i32,
+    pub attempt: i32,
+    pub duration_ms: i32,
+
+    pub created_at: str,
+    pub last_attempt_at: str,
+    pub next_attempt_at: Option<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct WebhookEndpointPage {
+    pub data: Vec<WebhookEndpointListItem>,
+    pub next_cursor: Option<str>,
+    pub prev_cursor: Option<str>,
+}
+
+/// The signing secret of a webhook.
+@derive(std.Json, std.Eq)
+pub struct WebhookSecret {
+    /// The signing secret, starting with `whsec_`. Use it to check the
+    /// `webhook-signature` header.
+    pub secret: str,
+}

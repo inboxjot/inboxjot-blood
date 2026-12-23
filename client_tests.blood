@@ -1,0 +1,229 @@
+namespace inboxjot
+
+priv const RATE_LIMITED: str = r#"{"name":"rate_limit_exceeded","status":429,"message":"Slow down","errors":[],"request_id":null}"#
+priv const CONCURRENT: str = r#"{"name":"concurrent_idempotent_requests","status":409,"message":"A request with this key is still running","errors":[],"request_id":null}"#
+priv const SERVER_ERROR: str = r#"{"name":"unknown_error","status":500,"message":"Something went wrong.","errors":[],"request_id":"req_2"}"#
+
+priv fn build_email() -> SendEmail {
+    SendEmail {
+        from: .Some("Acme <hi@acme.dev>"),
+        to: ["ada@example.com"],
+        subject: .Some("Welcome"),
+        html: .Some("<p>Hi</p>"),
+    }
+}
+
+priv fn count_requests() -> u64 needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.request_count()
+}
+
+priv fn read_body(request: http.ClientRequest) -> str {
+    match request.body {
+        .Json { data } => data.clone(),
+        _ => "",
+    }
+}
+
+test "sends an email with auth and idempotency headers" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(202, [], r#"{"id":"eml_1"}"#)
+        let queued = Client.new("ibx_test").emails().with_idempotency_key("welcome-ada").send(build_email())?
+        assert queued.id == "eml_1"
+
+        assert_sent(.Post, "/v1/emails", .Some("welcome-ada"))
+        let requests = http.ClientStubCtrl.requests()
+        assert requests[0].headers.get("Authorization") == .Some("Bearer ibx_test")
+        assert requests[0].headers.get("User-Agent") == .Some("inboxjot-blood/0.1.0")
+        assert requests[0].body.default_content_type() == .Some("application/json")
+        std.test.assert_eq("body", read_body(requests[0]), r#"{"from":"Acme <hi@acme.dev>","to":["ada@example.com"],"subject":"Welcome","html":"<p>Hi</p>"}"#)
+    }
+}
+
+test "sends no idempotency header and no body when there is none" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_ok(r#"{"id":"eml_1","status":"canceled"}"#)
+        let canceled = Client.new("ibx_test").emails().cancel("eml_1")?
+        assert canceled.status == .Canceled
+
+        assert_sent(.Post, "/v1/emails/eml_1/cancel", .None)
+        assert http.ClientStubCtrl.requests()[0].body.is_empty()
+    }
+}
+
+test "never sends an idempotency key for a response with a secret" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let webhooks = Client.new("ibx_test").webhooks().with_idempotency_key("k")
+        reply_always(429, [("Retry-After", "0")], RATE_LIMITED)
+        let _ = try webhooks.rotate_secret("whk_1")
+
+        let requests = http.ClientStubCtrl.requests()
+        assert requests.len() == 3
+        for request in requests { assert request.headers.get("Idempotency-Key") == .None }
+    }
+}
+
+test "retries a rate limited post and then gives the error" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(429, [("Retry-After", "0")], RATE_LIMITED)
+        let client = Client.new("ibx_test").with_max_retries(1)
+        let result = try client.emails().send(build_email())
+        assert result is .Err(.Api(error)) && error.name == .RateLimitExceeded
+        assert count_requests() == 2
+    }
+}
+
+test "waits for as long as Retry-After says" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(429, [("Retry-After", "7")], RATE_LIMITED)
+        let started = std.sys.Clock.now()
+        let client = Client.new("ibx_test").with_max_retries(1)
+        let _ = try client.emails().send(build_email())
+        assert std.sys.Clock.now() - started == 7_000_000_000
+    }
+}
+
+test "gives a long Retry-After straight to the caller" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(429, [("Retry-After", "61")], RATE_LIMITED)
+        let _ = try Client.new("ibx_test").emails().send(build_email())
+        assert count_requests() == 1
+    }
+}
+
+test "backs off longer after each try" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(503, [], "upstream down")
+        let started = std.sys.Clock.now()
+        let _ = try Client.new("ibx_test").emails().get("eml_1")
+        let waited = std.sys.Clock.now() - started
+        assert waited > 1_125_000_000 && waited <= 1_500_000_000
+        assert count_requests() == 3
+    }
+}
+
+test "retries a concurrent request with the same key and body" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(409, [("Retry-After", "0")], CONCURRENT)
+        let _ = try Client.new("ibx_test").emails().with_idempotency_key("k1").send(build_email())
+
+        let requests = http.ClientStubCtrl.requests()
+        assert requests.len() == 3
+        assert requests[2].headers.get("Idempotency-Key") == .Some("k1")
+        assert requests[0].body == requests[2].body
+    }
+}
+
+test "retries a server error only when that is safe" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(500, [("Retry-After", "0")], SERVER_ERROR)
+        let client = Client.new("ibx_test")
+
+        let result = try client.emails().send(build_email())
+        assert result is .Err(.Api(error)) && error.name == .UnknownError && error.request_id == .Some("req_2")
+        assert count_requests() == 1
+
+        http.ClientStubCtrl.clear_requests()
+        let _ = try client.emails().with_idempotency_key("k").send(build_email())
+        assert count_requests() == 3
+
+        http.ClientStubCtrl.clear_requests()
+        let _ = try client.topics().delete("top_1")
+        assert count_requests() == 3
+    }
+}
+
+test "retries a dropped connection only when that is safe" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        http.ClientStubCtrl.set_default_reply(.Some(.Err { kind: .Transport { detail: "reset" } }))
+        let client = Client.new("ibx_test")
+
+        let result = try client.emails().send(build_email())
+        assert result is .Err(.Http { .. })
+        assert count_requests() == 1
+
+        http.ClientStubCtrl.clear_requests()
+        let _ = try client.contacts().delete("con_1")
+        assert count_requests() == 3
+    }
+}
+
+test "retries a post that never connected" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        http.ClientStubCtrl.set_default_reply(.Some(.Err { kind: .Connect { detail: "refused" } }))
+        let _ = try Client.new("ibx_test").emails().send(build_email())
+        assert count_requests() == 3
+    }
+}
+
+test "maps a validation error" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(400, [], r#"{"name":"validation_error","status":400,"message":"Invalid","errors":[{"message":"Required","location":"body.to"}],"request_id":"req_1"}"#)
+        let result = try Client.new("ibx_test").emails().send(build_email())
+        let .Err(error) = result else { fail Error.MissingApiKey }
+        assert error.name() == .Some(.ValidationError)
+        std.test.assert_eq("text", "$error", "Invalid (400 validation_error)")
+        assert error is .Api(api) && api.errors[0].location == "body.to"
+    }
+}
+
+test "maps an error body that is not JSON" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_always(404, [], " <h1>Not here</h1>\n")
+        let result = try Client.new("ibx_test").emails().get("eml_1")
+        assert result is .Err(.Api(error)) && error.name == .Unknown && error.status == 404 && error.message == "<h1>Not here</h1>"
+    }
+}
+
+test "names a success body that has the wrong shape" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_ok(r#"{"nope":1}"#)
+        let result = try Client.new("ibx_test").emails().cancel("eml_1")
+        assert result is .Err(.Decode { error }) && error.field == .Some("id")
+    }
+}
+
+test "refuses an API key that would break the header" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let result = try Client.new("ibx_test\r\nX-Evil: 1").emails().get("eml_1")
+        let .Err(error) = result else { fail Error.MissingApiKey }
+        assert !"$error".contains("ibx_test")
+        assert count_requests() == 0
+    }
+}
+
+test "encodes each path segment" {
+    std.test.assert_eq("plus", build_url("http://x", ["v1", "contacts", "ada+news@acme.dev"], "")?, "http://x/v1/contacts/ada%2Bnews%40acme.dev")
+    std.test.assert_eq("plain", build_url("http://x", ["v1", "templates", "welcome-email_v1.2"], "")?, "http://x/v1/templates/welcome-email_v1.2")
+    std.test.assert_eq("slash", build_url("http://x", ["v1", "a/b c"], "")?, "http://x/v1/a%2Fb%20c")
+    std.test.assert_eq("dots", build_url("http://x", ["v1", "%2e%2e", "raw"], "")?, "http://x/v1/%252e%252e/raw")
+}
+
+test "refuses an id that changes the path" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let messages = Client.new("ibx_test").messages()
+        for id in ["", ".", ".."] {
+            let result = try messages.get(id)
+            assert result is .Err(.InvalidId { .. })
+        }
+        assert count_requests() == 0
+    }
+}
+
+test "writes list params as a query" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        reply_ok(r#"{"data":[],"total":0,"next_cursor":null,"prev_cursor":null}"#)
+        let contacts = Client.new("ibx_test").with_base_url("https://api.inboxjot.com//").contacts()
+        let page = contacts.list(ListContacts { query: .Some("ada & bob+1"), per_page: .Some(20) })?
+        assert page.data.is_empty() && page.next_cursor == .None
+        assert_sent(.Get, "/v1/contacts?query=ada+%26+bob%2B1&per_page=20", .None)
+    }
+}
+
+test "reads the key from the environment" {
+    provide { std.sys.Env.Test } {
+        let missing = try Client.from_env()
+        assert missing is .Err(.MissingApiKey)
+        std.sys.Env.TestControl.set("INBOXJOT_API_KEY", "ibx_env")
+        assert Client.from_env()?.api_key == "ibx_env"
+    }
+}
