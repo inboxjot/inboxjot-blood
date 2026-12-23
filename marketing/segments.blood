@@ -212,12 +212,6 @@ pub enum SegmentOperator {
     NotIn,
     AtLeast,
     Never,
-    Happened,
-    NotHappened,
-    Opened,
-    NotOpened,
-    Clicked,
-    NotClicked,
     /// A value that this version of the SDK does not know.
     Unknown,
 }
@@ -251,12 +245,6 @@ pub fn SegmentOperator.as_str(value: SegmentOperator) -> str {
         .NotIn => "not_in",
         .AtLeast => "at_least",
         .Never => "never",
-        .Happened => "happened",
-        .NotHappened => "not_happened",
-        .Opened => "opened",
-        .NotOpened => "not_opened",
-        .Clicked => "clicked",
-        .NotClicked => "not_clicked",
         .Unknown => "unknown",
     }
 }
@@ -294,12 +282,6 @@ impl std.Json for SegmentOperator {
             "not_in" => .NotIn,
             "at_least" => .AtLeast,
             "never" => .Never,
-            "happened" => .Happened,
-            "not_happened" => .NotHappened,
-            "opened" => .Opened,
-            "not_opened" => .NotOpened,
-            "clicked" => .Clicked,
-            "not_clicked" => .NotClicked,
             _ => .Unknown,
         }
     }

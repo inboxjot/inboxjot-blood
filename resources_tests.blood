@@ -144,7 +144,8 @@ test "writes and reads a nested segment group" {
     let rule = SegmentCondition.Rule(SegmentRule { field: "email", operator: .Contains, value: .Some(.Str { value: "acme" }) })
     let purchase = SegmentCondition.Rule(SegmentRule {
         field: "event.order.completed",
-        operator: .Happened,
+        operator: .Within,
+        value: .Some(.Str { value: "30d" }),
         filter: .Some(SegmentConditions { matching: .All, rules: [rule.clone()] }),
     })
     let conditions = SegmentConditions {
@@ -152,6 +153,6 @@ test "writes and reads a nested segment group" {
         rules: [.Group(SegmentConditions { matching: .Any, rules: [rule, purchase] })],
     }
     let encoded = std.json.encode(conditions)
-    std.test.assert_eq("group", encoded, r#"{"match":"all","rules":[{"match":"any","rules":[{"field":"email","operator":"contains","value":"acme"},{"field":"event.order.completed","operator":"happened","filter":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme"}]}}]}]}"#)
+    std.test.assert_eq("group", encoded, r#"{"match":"all","rules":[{"match":"any","rules":[{"field":"email","operator":"contains","value":"acme"},{"field":"event.order.completed","operator":"within","value":"30d","filter":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme"}]}}]}]}"#)
     assert std.json.decode<SegmentConditions>(encoded)? == conditions
 }
