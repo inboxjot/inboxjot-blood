@@ -175,6 +175,7 @@ pub struct ListTemplates {
 @derive(Copy, std.Eq, std.Show)
 pub enum TemplateSort {
     Updated,
+    Created,
     Name,
 }
 
@@ -182,6 +183,7 @@ pub enum TemplateSort {
 pub fn TemplateSort.as_str(value: TemplateSort) -> str {
     match value {
         .Updated => "updated",
+        .Created => "created",
         .Name => "name",
     }
 }
@@ -195,6 +197,7 @@ impl std.Json for TemplateSort {
         let start = at
         match std.json.get_str(bytes, mut at)? {
             "updated" => .Updated,
+            "created" => .Created,
             "name" => .Name,
             _ => fail std.json.Bad { at: start, field: .None, expected: "TemplateSort", found: .Str },
         }

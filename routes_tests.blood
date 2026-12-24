@@ -520,6 +520,28 @@ test "suppressions methods call their routes" {
     }
 }
 
+test "blocked patterns methods call their routes" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
+        let api = Client.new("ibx_test").blocked_patterns().with_idempotency_key("key_1")
+
+        reply_ok(r#"{"data":[{"id":"text","pattern":"text","description":"text","creator_name":"text","created_at":"text","updated_at":"text"}],"prev_cursor":"text","next_cursor":"text"}"#)
+        let _ = api.list()?
+        assert_sent(.Get, "/v1/blocked-patterns", .None)
+
+        reply_ok(r#"{"id":"text","pattern":"text","description":"text","creator_name":"text","created_at":"text","updated_at":"text"}"#)
+        let _ = api.create(CreateBlockedPattern { pattern: "text" })?
+        assert_sent(.Post, "/v1/blocked-patterns", .Some("key_1"))
+
+        reply_ok(r#"{"id":"text","pattern":"text","description":"text","creator_name":"text","created_at":"text","updated_at":"text"}"#)
+        let _ = api.update("blocked_pattern_id_1", UpdateBlockedPattern { description: .Some(.None) })?
+        assert_sent(.Patch, "/v1/blocked-patterns/blocked_pattern_id_1", .Some("key_1"))
+
+        reply_ok(r#"{"status":"text"}"#)
+        let _ = api.delete("blocked_pattern_id_1")?
+        assert_sent(.Delete, "/v1/blocked-patterns/blocked_pattern_id_1", .Some("key_1"))
+    }
+}
+
 test "templates methods call their routes" {
     provide { http.Client.Stub(.empty()), std.sys.Clock.Test } {
         let api = Client.new("ibx_test").templates().with_idempotency_key("key_1")

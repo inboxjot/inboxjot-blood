@@ -1,0 +1,121 @@
+namespace inboxjot
+
+/// The address patterns that get no email. Get it with `Client.blocked_patterns`.
+pub struct BlockedPatterns {
+    priv client: Client,
+    priv key: Option<str> = .None,
+}
+
+/// The address patterns that get no email.
+pub fn Client.blocked_patterns(client: Client) -> BlockedPatterns {
+    BlockedPatterns { client: client.clone() }
+}
+
+/// Sets the `Idempotency-Key` header for the next write.
+pub fn BlockedPatterns.with_idempotency_key(move api: BlockedPatterns, key: str) -> BlockedPatterns {
+    BlockedPatterns { key: .Some(key.clone()), ..api }
+}
+
+/// Lists the blocked patterns of the workspace.
+pub fn BlockedPatterns.list(api: BlockedPatterns, params: ListBlockedPatterns = ListBlockedPatterns {}) -> BlockedPatternPage
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    send_request(api.client, .Get, ["v1", "blocked-patterns"], Call { query: encode_query(params) })?
+}
+
+/// Blocks every address that matches a pattern. A workspace has up to 100 patterns.
+pub fn BlockedPatterns.create(api: BlockedPatterns, pattern: CreateBlockedPattern) -> BlockedPattern
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(pattern)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "blocked-patterns"], call)?
+}
+
+/// Changes the description. To change the pattern, delete it and create another.
+pub fn BlockedPatterns.update(api: BlockedPatterns, blocked_pattern_id: str, pattern: UpdateBlockedPattern) -> BlockedPattern
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(pattern)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Patch, ["v1", "blocked-patterns", blocked_pattern_id.clone()], call)?
+}
+
+/// Removes a pattern, so email to the addresses that match it sends again.
+pub fn BlockedPatterns.delete(api: BlockedPatterns, blocked_pattern_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "blocked-patterns", blocked_pattern_id.clone()], call)?
+}
+
+/// The filters and the page of `BlockedPatterns.list`.
+@derive(std.Json, std.Eq)
+pub struct ListBlockedPatterns {
+    /// Text to find in the pattern or its description.
+    @std.Json(omit_empty: true)
+    pub query: Option<str> = .None,
+
+    /// `created`, `updated` or `pattern`. The API default is `created`.
+    @std.Json(omit_empty: true)
+    pub sort: Option<str> = .None,
+    /// The sort direction. The API default is `desc`.
+    @std.Json(omit_empty: true)
+    pub direction: Option<SortDirection> = .None,
+
+    /// A `next_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub after: Option<str> = .None,
+    /// A `prev_cursor` from the last page.
+    @std.Json(omit_empty: true)
+    pub before: Option<str> = .None,
+    /// How many patterns to return, from 1 to 100. The API default is 50.
+    @std.Json(omit_empty: true)
+    pub per_page: Option<u32> = .None,
+}
+
+/// The pattern of `BlockedPatterns.create`.
+@derive(std.Json, std.Eq)
+pub struct CreateBlockedPattern {
+    /// An email address with 1 to 5 wildcards, such as `*@example.com`. `*` stands for
+    /// any characters, or none.
+    pub pattern: str,
+    /// What the pattern is for, up to 100 characters.
+    @std.Json(omit_empty: true)
+    pub description: Option<str> = .None,
+}
+
+/// The change of `BlockedPatterns.update`.
+@derive(std.Json, std.Eq)
+pub struct UpdateBlockedPattern {
+    /// What the pattern is for, up to 100 characters. `.Some(.None)` clears it.
+    @std.Json(omit_empty: true)
+    pub description: Option<Option<str>> = .None,
+}
+
+/// A pattern of addresses that get no email.
+@derive(std.Json, std.Eq)
+pub struct BlockedPattern {
+    /// The blocked pattern id.
+    pub id: str,
+    /// The pattern in lowercase.
+    pub pattern: str,
+    /// What the pattern is for.
+    pub description: Option<str>,
+    /// The name of the person who added it.
+    pub creator_name: Option<str>,
+
+    /// When it was added.
+    pub created_at: str,
+    /// When it was last changed.
+    pub updated_at: str,
+}
+
+/// A page of blocked patterns.
+@derive(std.Json, std.Eq)
+pub struct BlockedPatternPage {
+    /// The patterns on this page.
+    pub data: Vec<BlockedPattern>,
+    /// Send it as `after` for the next page. `.None` on the last page.
+    pub next_cursor: Option<str>,
+    /// Send it as `before` for the page before. `.None` on the first page.
+    pub prev_cursor: Option<str>,
+}

@@ -92,7 +92,7 @@ pub struct ListAutomations {
     @std.Json(omit_empty: true)
     pub status: Option<str> = .None,
 
-    /// `updated`, `name` or `entered`. The API default is `updated`.
+    /// `updated`, `created`, `name` or `entered`. The API default is `updated`.
     @std.Json(omit_empty: true)
     pub sort: Option<str> = .None,
     /// The sort direction. The API default is `desc`.
