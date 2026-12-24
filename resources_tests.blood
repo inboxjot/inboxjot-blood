@@ -156,3 +156,10 @@ test "writes and reads a nested segment group" {
     std.test.assert_eq("group", encoded, r#"{"match":"all","rules":[{"match":"any","rules":[{"field":"email","operator":"contains","value":"acme"},{"field":"event.order.completed","operator":"within","value":"30d","filter":{"match":"all","rules":[{"field":"email","operator":"contains","value":"acme"}]}}]}]}"#)
     assert std.json.decode<SegmentConditions>(encoded)? == conditions
 }
+
+test "leaves out the automation fields that are not set" {
+    let wait = r#"{"type":"wait_for_event","id":"s1","paths":[{"event":"order.paid","next":null}],"timeout_amount":2,"timeout_unit":"days"}"#
+    let step = std.json.decode<AutomationStep>(wait)?
+    std.test.assert_eq("step", std.json.encode(step), wait)
+    std.test.assert_eq("update", std.json.encode(UpdateAutomation { exit: .Some(.None), exit_waiting_contacts: .Some(true) }), r#"{"exit":null,"exit_waiting_contacts":true}"#)
+}

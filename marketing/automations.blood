@@ -3,11 +3,11 @@ namespace inboxjot
 /// Flows that send email when a contact does something. Get it with
 /// `Client.automations`.
 ///
-/// Build and edit automations in the dashboard. The API reads them and turns them on
-/// and off.
+/// A new automation is a draft. `Automations.update_status` turns it on.
 pub struct Automations {
     priv client: Client,
     priv key: Option<str> = .None,
+    priv etag: Option<str> = .None,
 }
 
 /// Flows that send email when a contact does something.
@@ -20,11 +20,27 @@ pub fn Automations.with_idempotency_key(move api: Automations, key: str) -> Auto
     Automations { key: .Some(key.clone()), ..api }
 }
 
+/// Sets the `If-Match` header for the next update. The API refuses the update when the
+/// automation changed after the version with this `AutomationDetail.etag`.
+pub fn Automations.with_if_match(move api: Automations, etag: str) -> Automations {
+    Automations { etag: .Some(etag.clone()), ..api }
+}
+
 /// Lists the automations of the workspace, last updated first.
 pub fn Automations.list(api: Automations, params: ListAutomations = ListAutomations {}) -> AutomationPage
     needs { http.Client, std.sys.Clock }
     fails { Error } {
     send_request(api.client, .Get, ["v1", "automations"], Call { query: encode_query(params) })?
+}
+
+/// Creates an automation as a draft, with its trigger, steps and exit rules.
+///
+/// When the steps do not connect, the error lists every problem.
+pub fn Automations.create(api: Automations, automation: CreateAutomation) -> AutomationDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(automation)), idempotency_key: api.key.clone() }
+    send_request(api.client, .Post, ["v1", "automations"], call)?
 }
 
 /// Gets an automation with its trigger, steps, counts and the problems that stop
@@ -33,6 +49,26 @@ pub fn Automations.get(api: Automations, automation_id: str) -> AutomationDetail
     needs { http.Client, std.sys.Clock }
     fails { Error } {
     send_request(api.client, .Get, ["v1", "automations", automation_id.clone()])?
+}
+
+/// Changes the fields that are set. `steps` replaces every step.
+///
+/// Turn the automation off before you change its trigger, steps or exit rules. When
+/// contacts wait at a step you remove, the update fails with `ErrorName.ContactsWaiting`
+/// until you set `UpdateAutomation.exit_waiting_contacts`.
+pub fn Automations.update(api: Automations, automation_id: str, automation: UpdateAutomation) -> AutomationDetail
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { body: .Some(std.json.encode(automation)), idempotency_key: api.key.clone(), if_match: api.etag.clone() }
+    send_request(api.client, .Patch, ["v1", "automations", automation_id.clone()], call)?
+}
+
+/// Deletes an automation and its runs. Turn it off first.
+pub fn Automations.delete(api: Automations, automation_id: str) -> StatusOk
+    needs { http.Client, std.sys.Clock }
+    fails { Error } {
+    let call = Call { idempotency_key: api.key.clone() }
+    send_request(api.client, .Delete, ["v1", "automations", automation_id.clone()], call)?
 }
 
 /// Turns an automation on or off. Runs pause while it is off.
@@ -72,6 +108,64 @@ pub struct ListAutomations {
     /// How many automations to return, from 1 to 100. The API default is 50.
     @std.Json(omit_empty: true)
     pub per_page: Option<u32> = .None,
+}
+
+/// The automation that `Automations.create` makes.
+@derive(std.Json, std.Eq)
+pub struct CreateAutomation {
+    /// The automation name, up to 200 characters.
+    pub name: str,
+    /// A note about what the automation does, up to 500 characters.
+    @std.Json(omit_empty: true)
+    pub description: Option<str> = .None,
+
+    /// What starts a run for a contact.
+    @std.Json(omit_empty: true)
+    pub trigger: Option<AutomationTrigger> = .None,
+    /// Each step by its id, up to 100. The id of a step is the same as its key.
+    @std.Json(omit_empty: true)
+    pub steps: Option<Map<str, AutomationStep>> = .None,
+    /// The id of the step that runs first. Required when there are steps.
+    @std.Json(omit_empty: true)
+    pub first_step_id: Option<str> = .None,
+    /// What ends a run early.
+    @std.Json(omit_empty: true)
+    pub exit: Option<AutomationExit> = .None,
+    /// Whether a contact can start a new run after the last one ends.
+    @std.Json(omit_empty: true)
+    pub allow_reentry: Option<bool> = .None,
+}
+
+/// The changes of `Automations.update`. A field that is `.None` stays as it is.
+@derive(std.Json, std.Eq)
+pub struct UpdateAutomation {
+    /// The automation name, up to 200 characters.
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
+    /// A note about what the automation does. `.Some(.None)` clears it.
+    @std.Json(omit_empty: true)
+    pub description: Option<Option<str>> = .None,
+
+    /// What starts a run for a contact. `.Some(.None)` clears it.
+    @std.Json(omit_empty: true)
+    pub trigger: Option<Option<AutomationTrigger>> = .None,
+    /// Replaces every step. Keep the ids of the steps that stay.
+    @std.Json(omit_empty: true)
+    pub steps: Option<Map<str, AutomationStep>> = .None,
+    /// The id of the step that runs first. `.Some(.None)` clears it.
+    @std.Json(omit_empty: true)
+    pub first_step_id: Option<Option<str>> = .None,
+    /// What ends a run early. `.Some(.None)` removes it.
+    @std.Json(omit_empty: true)
+    pub exit: Option<Option<AutomationExit>> = .None,
+    /// Whether a contact can start a new run after the last one ends.
+    @std.Json(omit_empty: true)
+    pub allow_reentry: Option<bool> = .None,
+
+    /// `true` removes a step where contacts wait. They leave when the automation turns
+    /// on again.
+    @std.Json(omit_empty: true)
+    pub exit_waiting_contacts: Option<bool> = .None,
 }
 
 /// The new status of `Automations.update_status`.
@@ -246,6 +340,8 @@ pub struct AutomationDetail {
     pub step_stats: Map<str, AutomationStepStats>,
     /// What stops the automation from turning on. Empty when it can turn on.
     pub problems: Vec<AutomationProblem>,
+    /// The version of the automation. Pass it to `Automations.with_if_match`.
+    pub etag: str,
 
     /// The id of the user who created it.
     pub creator_id: str,
@@ -307,7 +403,8 @@ pub struct EventTrigger {
     /// The event name that starts a run, such as `user.created`.
     pub event: str,
     /// Starts a run only when the event data matches. Rules use `data.<path>` fields.
-    pub conditions: Option<AutomationConditions>,
+    @std.Json(omit_empty: true)
+    pub conditions: Option<AutomationConditions> = .None,
 }
 
 /// The fields of `AutomationTrigger.TopicSubscribed`.
@@ -337,13 +434,15 @@ pub struct DatePropertyTrigger {
     /// The key of a date contact property, such as `renews_at`.
     pub property: str,
     /// Days from the date. `-3` starts a run 3 days before it, and `2` two days after.
-    pub offset_days: Option<i32>,
+    @std.Json(omit_empty: true)
+    pub offset_days: Option<i32> = .None,
     /// The time of day to start runs, such as `09:00`.
     pub time: str,
     /// The time zone of `time`, such as `America/New_York`.
     pub time_zone: str,
     /// Matches the month and day every year, such as for a birthday.
-    pub yearly: Option<bool>,
+    @std.Json(omit_empty: true)
+    pub yearly: Option<bool> = .None,
 }
 
 /// One step of an automation.
@@ -427,7 +526,8 @@ pub struct WaitStep {
     /// The unit of `amount`.
     pub unit: AutomationWaitUnit,
     /// After the wait, goes on only on these days and hours.
-    pub window: Option<AutomationWaitWindow>,
+    @std.Json(omit_empty: true)
+    pub window: Option<AutomationWaitWindow> = .None,
     /// The id of the step that runs next.
     pub next: Option<str>,
 }
@@ -445,9 +545,11 @@ pub struct WaitForEventStep {
     /// The unit of `timeout_amount`.
     pub timeout_unit: AutomationWaitUnit,
     /// What happens when time runs out.
-    pub on_timeout: Option<AutomationTimeoutAction>,
+    @std.Json(omit_empty: true)
+    pub on_timeout: Option<AutomationTimeoutAction> = .None,
     /// The id of the step that runs after a `Branch` timeout.
-    pub timeout_next: Option<str>,
+    @std.Json(omit_empty: true)
+    pub timeout_next: Option<str> = .None,
 }
 
 /// The fields of `AutomationStep.CheckIf`.
@@ -517,7 +619,8 @@ pub struct TrackEventStep {
     /// The event to record, such as `trial.started`.
     pub event: str,
     /// The event data. Values can use merge tags.
-    pub data: Option<Map<str, str>>,
+    @std.Json(omit_empty: true)
+    pub data: Option<Map<str, str>> = .None,
     /// The id of the step that runs next.
     pub next: Option<str>,
 }
@@ -627,11 +730,13 @@ impl std.Json for AutomationWaitDay {
 @derive(std.Json, std.Eq)
 pub struct AutomationWaitPath {
     /// A name shown on the canvas. Without one, the canvas shows the event name.
-    pub name: Option<str>,
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
     /// The event to wait for, such as `order.completed`.
     pub event: str,
     /// Takes this path only when the event data matches.
-    pub conditions: Option<AutomationConditions>,
+    @std.Json(omit_empty: true)
+    pub conditions: Option<AutomationConditions> = .None,
     /// The id of the step that runs next.
     pub next: Option<str>,
 }
@@ -677,7 +782,8 @@ impl std.Json for AutomationTimeoutAction {
 @derive(std.Json, std.Eq)
 pub struct AutomationCheckPath {
     /// A name shown on the canvas. Without one, the canvas shows the first condition.
-    pub name: Option<str>,
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
     /// The contact takes this path when they match.
     pub conditions: AutomationConditions,
     /// The id of the step that runs next.
@@ -688,7 +794,8 @@ pub struct AutomationCheckPath {
 @derive(std.Json, std.Eq)
 pub struct AutomationSplitPath {
     /// A name shown on the canvas. Without one, the canvas shows the percentage.
-    pub name: Option<str>,
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
     /// The share of contacts that take this path, from 0 to 100.
     pub percent: u32,
     /// The id of the step that runs next.
@@ -769,9 +876,11 @@ impl std.Json for AutomationSegmentAction {
 @derive(std.Json, std.Eq)
 pub struct AutomationExit {
     /// A run ends as soon as one of these events arrives.
-    pub events: Option<Vec<AutomationExitEvent>>,
+    @std.Json(omit_empty: true)
+    pub events: Option<Vec<AutomationExitEvent>> = .None,
     /// A run ends before its next step when these match.
-    pub conditions: Option<AutomationConditions>,
+    @std.Json(omit_empty: true)
+    pub conditions: Option<AutomationConditions> = .None,
 }
 
 /// An event that ends a run.
@@ -780,7 +889,8 @@ pub struct AutomationExitEvent {
     /// The event that ends the run, such as `order.completed`.
     pub event: str,
     /// Ends the run only when the event data matches.
-    pub conditions: Option<AutomationConditions>,
+    @std.Json(omit_empty: true)
+    pub conditions: Option<AutomationConditions> = .None,
 }
 
 /// A set of rules that a contact or an event matches.
@@ -871,9 +981,11 @@ pub struct AutomationRule {
     pub operator: AutomationOperator,
     /// What to compare with: text, a number, a boolean, a list, a window such as
     /// `{ "count": 2, "days": 30 }`, or a reference such as `{ "ref": "trigger.cart_id" }`.
-    pub value: Option<std.json.Value>,
+    @std.Json(omit_empty: true)
+    pub value: Option<std.json.Value> = .None,
     /// For an `event.<name>` rule: counts only events whose data matches.
-    pub filter: Option<AutomationConditions>,
+    @std.Json(omit_empty: true)
+    pub filter: Option<AutomationConditions> = .None,
 }
 
 /// How an `AutomationRule` compares its field.
