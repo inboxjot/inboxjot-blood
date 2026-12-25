@@ -21,7 +21,7 @@ Package {
     deps: [
         Dep {
             name: "inboxjot"
-            source: .Git { url: "https://github.com/inboxjot/inboxjot-blood", tag: "v0.1.0" }
+            source: .Git { url: "https://github.com/inboxjot/inboxjot-blood", tag: "v0.2.0" }
             caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
         }
     ]

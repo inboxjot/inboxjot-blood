@@ -1,6 +1,6 @@
 namespace inboxjot
 
-priv const VERSION: str = "0.1.0"
+priv const VERSION: str = "0.2.0"
 priv const DEFAULT_BASE_URL: str = "https://api.inboxjot.com"
 priv const DEFAULT_TIMEOUT_MS: u64 = 60_000
 priv const DEFAULT_MAX_RETRIES: u32 = 2

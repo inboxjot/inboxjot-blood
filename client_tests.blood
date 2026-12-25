@@ -33,7 +33,7 @@ test "sends an email with auth and idempotency headers" {
         assert_sent(.Post, "/v1/emails", .Some("welcome-ada"))
         let requests = http.ClientStubCtrl.requests()
         assert requests[0].headers.get("Authorization") == .Some("Bearer ibx_test")
-        assert requests[0].headers.get("User-Agent") == .Some("inboxjot-blood/0.1.0")
+        assert requests[0].headers.get("User-Agent") == .Some("inboxjot-blood/0.2.0")
         assert requests[0].body.default_content_type() == .Some("application/json")
         std.test.assert_eq("body", read_body(requests[0]), r#"{"from":"Acme <hi@acme.dev>","to":["ada@example.com"],"subject":"Welcome","html":"<p>Hi</p>"}"#)
     }
